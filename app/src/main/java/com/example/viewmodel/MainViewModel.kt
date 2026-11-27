@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
@@ -8,6 +9,7 @@ import com.example.data.OTEntry
 import com.example.data.OTRepository
 import com.example.data.UserMonthSettings
 import com.example.util.DateUtils
+import com.example.util.FormulaEvaluator
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +22,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
     private val repository = OTRepository(db.otEntryDao(), db.userMonthSettingsDao())
+    private val legacyDisplayDefaults: DisplayToggleDefaults = run {
+        val prefs = application.getSharedPreferences("display_settings_prefs", Context.MODE_PRIVATE)
+        DisplayToggleDefaults(
+            showAbsentDeduction = prefs.getBoolean("pref_show_absent_deduction", true),
+            showAdvance = prefs.getBoolean("pref_show_advance", true),
+            showOtSalary = prefs.getBoolean("pref_show_ot_salary", true),
+            showNightBill = prefs.getBoolean("pref_show_night_bill", true)
+        )
+    }
 
     // Multi-user Support ("user1", "user2", "user3")
     val activeUser = MutableStateFlow("user1")
@@ -40,12 +51,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "$year-$month"
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "${DateUtils.getTodayYear()}-${DateUtils.getTodayMonth()}")
 
-    // Settings for user and month combined reactively
+    // Settings for user and month combined reactively (auto-filling salary, bonus, formula & display settings from previous months)
     val currentSettings: StateFlow<UserMonthSettings> = combine(activeUser, monthKey) { user, mKey ->
         Pair(user, mKey)
     }.flatMapLatest { (user, mKey) ->
-        repository.getSettingsFlow(user, mKey).map { settings ->
-            settings ?: UserMonthSettings(userId = user, monthKey = mKey, salary = 0.0, bonus = 0.0, advance = 0.0)
+        repository.getAllSettingsForUserFlow(user).map { allSettings ->
+            resolveSettingsForMonth(user, mKey, allSettings, legacyDisplayDefaults)
         }
     }.stateIn(
         viewModelScope,
@@ -143,12 +154,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val salary = settings.salary
         val rate = if (settings.useAutomatedOtRate) {
-            val rateRaw = if (salary > 2450.0) (salary - 2450.0) / 156.0 else 0.0
-            try {
-                String.format(Locale.US, "%.2f", rateRaw).toDouble()
-            } catch (e: Exception) {
-                rateRaw
-            }
+            FormulaEvaluator.evaluateOtRate(settings.otRateFormula, salary)
         } else {
             settings.customOtRate
         }
@@ -211,58 +217,112 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Settings modifiers
-    fun updateOtRateSettings(useAutomated: Boolean, customRate: Double) {
+    private suspend fun getResolvedCurrentSettings(user: String, mKey: String): UserMonthSettings {
+        val current = currentSettings.value
+        if (current.userId == user && current.monthKey == mKey) {
+            return current
+        }
+        val allSettings = repository.getAllSettingsForUserFlow(user).first()
+        return resolveSettingsForMonth(user, mKey, allSettings, legacyDisplayDefaults)
+    }
+
+    fun updateDisplaySettings(
+        showAbsentDeduction: Boolean,
+        showAdvance: Boolean,
+        showOtSalary: Boolean,
+        showNightBill: Boolean
+    ) {
         viewModelScope.launch {
-            val cur = currentSettings.value
-            val updated = cur.copy(useAutomatedOtRate = useAutomated, customOtRate = customRate)
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val updated = cur.copy(
+                showAbsentDeduction = showAbsentDeduction,
+                showAdvance = showAdvance,
+                showOtSalary = showOtSalary,
+                showNightBill = showNightBill,
+                isDisplaySettingsExplicitlySet = true
+            )
             repository.insertSettings(updated)
-            com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
+        }
+    }
+
+    // Settings modifiers
+    fun updateOtRateSettings(
+        useAutomated: Boolean,
+        customRate: Double,
+        formula: String = currentSettings.value.otRateFormula
+    ) {
+        viewModelScope.launch {
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val cleanFormula = formula.trim().ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+            val markFormulaExplicit = cur.isFormulaExplicitlySet || cleanFormula != cur.otRateFormula
+            val updated = cur.copy(
+                useAutomatedOtRate = useAutomated,
+                customOtRate = customRate,
+                otRateFormula = cleanFormula,
+                isFormulaExplicitlySet = markFormulaExplicit
+            )
+            repository.insertSettings(updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
     }
 
     fun updateUseAutomatedOtRate(enabled: Boolean) {
         viewModelScope.launch {
-            val cur = currentSettings.value
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
             val updated = cur.copy(useAutomatedOtRate = enabled)
             repository.insertSettings(updated)
-            com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
     }
 
     fun updateCustomOtRate(newRate: Double) {
         viewModelScope.launch {
-            val cur = currentSettings.value
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
             val updated = cur.copy(customOtRate = newRate)
             repository.insertSettings(updated)
-            com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
     }
 
     fun updateSalary(newSalary: Double) {
         viewModelScope.launch {
-            val cur = currentSettings.value
-            val updated = cur.copy(salary = newSalary)
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val updated = cur.copy(salary = newSalary, isSalaryExplicitlySet = true)
             repository.insertSettings(updated)
-            com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
     }
 
     fun updateBonus(newBonus: Double) {
         viewModelScope.launch {
-            val cur = currentSettings.value
-            val updated = cur.copy(bonus = newBonus)
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val updated = cur.copy(bonus = newBonus, isBonusExplicitlySet = true)
             repository.insertSettings(updated)
-            com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
     }
 
     fun updateAdvance(newAdvance: Double) {
         viewModelScope.launch {
-            val cur = currentSettings.value
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
             val updated = cur.copy(advance = newAdvance)
             repository.insertSettings(updated)
-            com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
     }
 
@@ -352,7 +412,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val allEntries = db.otEntryDao().getAllEntriesList()
             val allSettings = db.userMonthSettingsDao().getAllSettingsList()
-            val backup = DatabaseBackup(version = 1, entries = allEntries, settings = allSettings)
+            val backup = DatabaseBackup(version = 4, entries = allEntries, settings = allSettings)
             val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
             val adapter = moshi.adapter(DatabaseBackup::class.java)
             adapter.toJson(backup)
@@ -376,8 +436,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             if (backup.settings.isNotEmpty()) {
-                db.userMonthSettingsDao().insertAllSettings(backup.settings)
-                for (setting in backup.settings) {
+                val normalizedSettings = backup.settings.map { setting ->
+                    val formula = setting.otRateFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+                    val hasDisplayDiff = !setting.showAbsentDeduction || !setting.showAdvance || !setting.showOtSalary || !setting.showNightBill
+                    when {
+                        backup.version < 2 -> setting.copy(
+                            otRateFormula = formula,
+                            isSalaryExplicitlySet = setting.isSalaryExplicitlySet || setting.salary > 0.0,
+                            isBonusExplicitlySet = setting.isBonusExplicitlySet || setting.bonus > 0.0,
+                            isFormulaExplicitlySet = setting.isFormulaExplicitlySet || formula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA,
+                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff
+                        )
+                        backup.version < 3 -> setting.copy(
+                            otRateFormula = formula,
+                            isBonusExplicitlySet = setting.isBonusExplicitlySet || setting.bonus > 0.0,
+                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff
+                        )
+                        backup.version < 4 -> setting.copy(
+                            otRateFormula = formula,
+                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff
+                        )
+                        else -> setting.copy(otRateFormula = formula)
+                    }
+                }
+                db.userMonthSettingsDao().insertAllSettings(normalizedSettings)
+                for (setting in normalizedSettings) {
                     if (setting.userId == activeUser.value) {
                         com.example.util.FirebaseSyncHelper.uploadSettings(activeUser.value, setting)
                     }
@@ -389,7 +472,129 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             false
         }
     }
+
+    companion object {
+        internal fun parseMonthOrder(monthKey: String): Int? {
+            val parts = monthKey.split("-")
+            if (parts.size != 2) return null
+            val year = parts[0].toIntOrNull() ?: return null
+            val month = parts[1].toIntOrNull() ?: return null
+            if (month !in 1..12) return null
+            return year * 12 + month
+        }
+
+        internal fun resolveSettingsForMonth(
+            userId: String,
+            monthKey: String,
+            allSettings: List<UserMonthSettings>,
+            fallbackDisplay: DisplayToggleDefaults = DisplayToggleDefaults()
+        ): UserMonthSettings {
+            val userSettings = allSettings.filter { it.userId == userId }
+            val exact = userSettings.find { it.monthKey == monthKey }
+            val targetOrder = parseMonthOrder(monthKey) ?: return (exact ?: UserMonthSettings(
+                userId = userId,
+                monthKey = monthKey,
+                showAbsentDeduction = fallbackDisplay.showAbsentDeduction,
+                showAdvance = fallbackDisplay.showAdvance,
+                showOtSalary = fallbackDisplay.showOtSalary,
+                showNightBill = fallbackDisplay.showNightBill
+            ))
+
+            val upToTarget = userSettings
+                .mapNotNull { setting -> parseMonthOrder(setting.monthKey)?.let { order -> order to setting } }
+                .filter { (order, _) -> order <= targetOrder }
+                .sortedBy { (order, _) -> order }
+                .map { (_, setting) -> setting }
+
+            val (resolvedSalary, salaryExplicit) = if (exact != null && exact.isSalaryExplicitlySet) {
+                exact.salary to true
+            } else {
+                val inheritedSalary = upToTarget.lastOrNull { it.isSalaryExplicitlySet }?.salary
+                    ?: upToTarget.lastOrNull { it.salary > 0.0 }?.salary
+                (inheritedSalary ?: (exact?.salary ?: 0.0)) to false
+            }
+
+            val (resolvedBonus, bonusExplicit) = if (exact != null && exact.isBonusExplicitlySet) {
+                exact.bonus to true
+            } else {
+                val inheritedBonus = upToTarget.lastOrNull { it.isBonusExplicitlySet }?.bonus
+                    ?: upToTarget.lastOrNull { it.bonus > 0.0 }?.bonus
+                (inheritedBonus ?: (exact?.bonus ?: 0.0)) to false
+            }
+
+            val (resolvedFormula, formulaExplicit) = if (exact != null && exact.isFormulaExplicitlySet) {
+                exact.otRateFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA } to true
+            } else {
+                val inheritedFormula = upToTarget.lastOrNull { it.isFormulaExplicitlySet }?.otRateFormula
+                    ?: upToTarget.lastOrNull {
+                        it.otRateFormula.isNotBlank() && it.otRateFormula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                    }?.otRateFormula
+                val finalFormula = (inheritedFormula ?: exact?.otRateFormula)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                finalFormula to false
+            }
+
+            val (resolvedDisplay, displayExplicit) = if (exact != null && exact.isDisplaySettingsExplicitlySet) {
+                DisplayToggleDefaults(
+                    showAbsentDeduction = exact.showAbsentDeduction,
+                    showAdvance = exact.showAdvance,
+                    showOtSalary = exact.showOtSalary,
+                    showNightBill = exact.showNightBill
+                ) to true
+            } else {
+                val inheritedDisplaySetting = upToTarget.lastOrNull { it.isDisplaySettingsExplicitlySet }
+                    ?: upToTarget.lastOrNull {
+                        !it.showAbsentDeduction || !it.showAdvance || !it.showOtSalary || !it.showNightBill
+                    }
+                val toggles = if (inheritedDisplaySetting != null) {
+                    DisplayToggleDefaults(
+                        showAbsentDeduction = inheritedDisplaySetting.showAbsentDeduction,
+                        showAdvance = inheritedDisplaySetting.showAdvance,
+                        showOtSalary = inheritedDisplaySetting.showOtSalary,
+                        showNightBill = inheritedDisplaySetting.showNightBill
+                    )
+                } else if (exact != null) {
+                    DisplayToggleDefaults(
+                        showAbsentDeduction = exact.showAbsentDeduction,
+                        showAdvance = exact.showAdvance,
+                        showOtSalary = exact.showOtSalary,
+                        showNightBill = exact.showNightBill
+                    )
+                } else {
+                    fallbackDisplay
+                }
+                toggles to false
+            }
+
+            return UserMonthSettings(
+                userId = userId,
+                monthKey = monthKey,
+                salary = resolvedSalary,
+                bonus = resolvedBonus,
+                advance = exact?.advance ?: 0.0,
+                useAutomatedOtRate = exact?.useAutomatedOtRate ?: true,
+                customOtRate = exact?.customOtRate ?: 0.0,
+                otRateFormula = resolvedFormula,
+                isSalaryExplicitlySet = salaryExplicit,
+                isBonusExplicitlySet = bonusExplicit,
+                isFormulaExplicitlySet = formulaExplicit,
+                showAbsentDeduction = resolvedDisplay.showAbsentDeduction,
+                showAdvance = resolvedDisplay.showAdvance,
+                showOtSalary = resolvedDisplay.showOtSalary,
+                showNightBill = resolvedDisplay.showNightBill,
+                isDisplaySettingsExplicitlySet = displayExplicit
+            )
+        }
+    }
 }
+
+data class DisplayToggleDefaults(
+    val showAbsentDeduction: Boolean = true,
+    val showAdvance: Boolean = true,
+    val showOtSalary: Boolean = true,
+    val showNightBill: Boolean = true
+)
 
 data class DatabaseBackup(
     val version: Int = 1,

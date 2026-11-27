@@ -15,5 +15,22 @@ data class UserMonthSettings(
     val advance: Double = 0.0,
     @get:PropertyName("useAutomatedOtRate")
     val useAutomatedOtRate: Boolean = true,
-    val customOtRate: Double = 0.0
-)
+    val customOtRate: Double = 0.0,
+    val otRateFormula: String = DEFAULT_OT_RATE_FORMULA,
+    @get:PropertyName("isSalaryExplicitlySet")
+    val isSalaryExplicitlySet: Boolean = false,
+    @get:PropertyName("isBonusExplicitlySet")
+    val isBonusExplicitlySet: Boolean = false,
+    @get:PropertyName("isFormulaExplicitlySet")
+    val isFormulaExplicitlySet: Boolean = false,
+    val showAbsentDeduction: Boolean = true,
+    val showAdvance: Boolean = true,
+    val showOtSalary: Boolean = true,
+    val showNightBill: Boolean = true,
+    @get:PropertyName("isDisplaySettingsExplicitlySet")
+    val isDisplaySettingsExplicitlySet: Boolean = false
+) {
+    companion object {
+        const val DEFAULT_OT_RATE_FORMULA = "(Salary - 2450) / 156"
+    }
+}

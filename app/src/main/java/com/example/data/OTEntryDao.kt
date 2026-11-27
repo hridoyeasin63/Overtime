@@ -11,6 +11,9 @@ interface OTEntryDao {
     @Query("SELECT * FROM ot_entries WHERE userId = :userId ORDER BY dateString ASC")
     fun getAllEntries(userId: String): Flow<List<OTEntry>>
 
+    @Query("SELECT * FROM ot_entries WHERE userId = :userId AND dateString = :dateString LIMIT 1")
+    suspend fun getEntryByDate(userId: String, dateString: String): OTEntry?
+
     @Query("SELECT * FROM ot_entries")
     suspend fun getAllEntriesList(): List<OTEntry>
 

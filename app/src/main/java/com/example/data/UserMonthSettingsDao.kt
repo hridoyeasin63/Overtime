@@ -8,6 +8,9 @@ interface UserMonthSettingsDao {
     @Query("SELECT * FROM user_month_settings WHERE userId = :userId AND monthKey = :monthKey LIMIT 1")
     fun getSettings(userId: String, monthKey: String): Flow<UserMonthSettings?>
 
+    @Query("SELECT * FROM user_month_settings WHERE userId = :userId")
+    fun getAllSettingsForUserFlow(userId: String): Flow<List<UserMonthSettings>>
+
     @Query("SELECT * FROM user_month_settings")
     suspend fun getAllSettingsList(): List<UserMonthSettings>
 

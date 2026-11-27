@@ -32,6 +32,10 @@ class OTRepository(
         return userMonthSettingsDao.getSettings(userId, monthKey)
     }
 
+    fun getAllSettingsForUserFlow(userId: String): Flow<List<UserMonthSettings>> {
+        return userMonthSettingsDao.getAllSettingsForUserFlow(userId)
+    }
+
     fun getSettings(userId: String, monthKey: String): Flow<UserMonthSettings?> {
         return userMonthSettingsDao.getSettings(userId, monthKey)
     }

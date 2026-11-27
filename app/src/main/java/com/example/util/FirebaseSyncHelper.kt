@@ -20,7 +20,16 @@ object FirebaseSyncHelper {
                 "bonus" to settings.bonus,
                 "advance" to settings.advance,
                 "useAutomatedOtRate" to settings.useAutomatedOtRate,
-                "customOtRate" to settings.customOtRate
+                "customOtRate" to settings.customOtRate,
+                "otRateFormula" to settings.otRateFormula,
+                "isSalaryExplicitlySet" to settings.isSalaryExplicitlySet,
+                "isBonusExplicitlySet" to settings.isBonusExplicitlySet,
+                "isFormulaExplicitlySet" to settings.isFormulaExplicitlySet,
+                "showAbsentDeduction" to settings.showAbsentDeduction,
+                "showAdvance" to settings.showAdvance,
+                "showOtSalary" to settings.showOtSalary,
+                "showNightBill" to settings.showNightBill,
+                "isDisplaySettingsExplicitlySet" to settings.isDisplaySettingsExplicitlySet
             )
             db.collection("users")
                 .document(userId)
@@ -107,6 +116,18 @@ object FirebaseSyncHelper {
                 val advance = doc.getDouble("advance") ?: 0.0
                 val useAutomatedOtRate = doc.getBoolean("useAutomatedOtRate") ?: true
                 val customOtRate = doc.getDouble("customOtRate") ?: 0.0
+                val otRateFormula = doc.getString("otRateFormula")?.takeIf { it.isNotBlank() }
+                    ?: UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                val isSalaryExplicitlySet = doc.getBoolean("isSalaryExplicitlySet") ?: (salary > 0.0)
+                val isBonusExplicitlySet = doc.getBoolean("isBonusExplicitlySet") ?: (bonus > 0.0)
+                val isFormulaExplicitlySet = doc.getBoolean("isFormulaExplicitlySet")
+                    ?: (otRateFormula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA)
+                val showAbsentDeduction = doc.getBoolean("showAbsentDeduction") ?: true
+                val showAdvance = doc.getBoolean("showAdvance") ?: true
+                val showOtSalary = doc.getBoolean("showOtSalary") ?: true
+                val showNightBill = doc.getBoolean("showNightBill") ?: true
+                val isDisplaySettingsExplicitlySet = doc.getBoolean("isDisplaySettingsExplicitlySet")
+                    ?: (!showAbsentDeduction || !showAdvance || !showOtSalary || !showNightBill)
 
                 val setting = UserMonthSettings(
                     userId = userId,
@@ -115,7 +136,16 @@ object FirebaseSyncHelper {
                     bonus = bonus,
                     advance = advance,
                     useAutomatedOtRate = useAutomatedOtRate,
-                    customOtRate = customOtRate
+                    customOtRate = customOtRate,
+                    otRateFormula = otRateFormula,
+                    isSalaryExplicitlySet = isSalaryExplicitlySet,
+                    isBonusExplicitlySet = isBonusExplicitlySet,
+                    isFormulaExplicitlySet = isFormulaExplicitlySet,
+                    showAbsentDeduction = showAbsentDeduction,
+                    showAdvance = showAdvance,
+                    showOtSalary = showOtSalary,
+                    showNightBill = showNightBill,
+                    isDisplaySettingsExplicitlySet = isDisplaySettingsExplicitlySet
                 )
                 localDb.userMonthSettingsDao().insertSettings(setting)
             }

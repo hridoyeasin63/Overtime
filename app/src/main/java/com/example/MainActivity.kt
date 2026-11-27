@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -275,19 +276,35 @@ fun OvertimeApp(
         }
     }
 
-    // Dialog state
-    val displayPrefs = remember { context.getSharedPreferences("display_settings_prefs", Context.MODE_PRIVATE) }
-    var displaySettings by remember {
-        mutableStateOf(
-            DisplayFieldSettings(
-                showAbsentDeduction = displayPrefs.getBoolean("pref_show_absent_deduction", true),
-                showAdvance = displayPrefs.getBoolean("pref_show_advance", true),
-                showOtSalary = displayPrefs.getBoolean("pref_show_ot_salary", true),
-                showNightBill = displayPrefs.getBoolean("pref_show_night_bill", true),
-                showBonus = displayPrefs.getBoolean("pref_show_bonus", true),
-                showOtRate = displayPrefs.getBoolean("pref_show_ot_rate", true),
-                showSalary = displayPrefs.getBoolean("pref_show_salary", true)
+    // Sync active user & daily reminder schedule
+    LaunchedEffect(activeUser) {
+        com.example.util.ReminderHelper.saveActiveUser(context, activeUser)
+    }
+    LaunchedEffect(Unit) {
+        if (com.example.util.ReminderHelper.isEnabled(context)) {
+            com.example.util.ReminderHelper.scheduleDailyReminder(
+                context,
+                com.example.util.ReminderHelper.getHour(context),
+                com.example.util.ReminderHelper.getMinute(context)
             )
+        }
+    }
+
+    // Dialog state (Field Visibility now carries forward per-month via UserMonthSettings)
+    val displaySettings = remember(
+        settings.showAbsentDeduction,
+        settings.showAdvance,
+        settings.showOtSalary,
+        settings.showNightBill
+    ) {
+        DisplayFieldSettings(
+            showAbsentDeduction = settings.showAbsentDeduction,
+            showAdvance = settings.showAdvance,
+            showOtSalary = settings.showOtSalary,
+            showNightBill = settings.showNightBill,
+            showBonus = true,
+            showOtRate = true,
+            showSalary = true
         )
     }
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -423,19 +440,14 @@ fun OvertimeApp(
             )
         }
         "ot_rate" -> {
-            val autoRateRaw = if (settings.salary > 2450.0) (settings.salary - 2450.0) / 156.0 else 0.0
-            val autoRate = try {
-                String.format(Locale.US, "%.2f", autoRateRaw).toDouble()
-            } catch (e: Exception) {
-                autoRateRaw
-            }
             EditOtRateDialog(
                 initialUseAutomated = settings.useAutomatedOtRate,
                 initialCustomRate = settings.customOtRate,
-                automatedRate = autoRate,
+                initialFormula = settings.otRateFormula,
+                salary = settings.salary,
                 onDismiss = { activeEditDialog = null },
-                onSave = { useAutomated, newValue ->
-                    viewModel.updateOtRateSettings(useAutomated, newValue)
+                onSave = { useAutomated, newValue, newFormula ->
+                    viewModel.updateOtRateSettings(useAutomated, newValue, newFormula)
                     activeEditDialog = null
                 }
             )
@@ -537,7 +549,12 @@ fun OvertimeApp(
             currentDisplaySettings = displaySettings,
             onDismissRequest = { showAppSettingsDialog = false },
             onSave = { updatedSettings ->
-                displaySettings = updatedSettings
+                viewModel.updateDisplaySettings(
+                    showAbsentDeduction = updatedSettings.showAbsentDeduction,
+                    showAdvance = updatedSettings.showAdvance,
+                    showOtSalary = updatedSettings.showOtSalary,
+                    showNightBill = updatedSettings.showNightBill
+                )
                 showAppSettingsDialog = false
             }
         )
@@ -1132,12 +1149,15 @@ fun DataTableSubsection(
                                     modifier = Modifier.weight(0.8f)
                                 )
                             } else if (isAbsent) {
+                                val absentDisplay = entry?.notes?.trim()?.takeIf { it.isNotEmpty() } ?: "অনুপস্থিত"
                                 Text(
-                                    text = "অনুপস্থিত",
+                                    text = absentDisplay,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.DarkGray,
                                     textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(2.4f)
                                 )
                             } else if (isHoliday && entry == null) {
@@ -1150,12 +1170,15 @@ fun DataTableSubsection(
                                     modifier = Modifier.weight(2.4f)
                                 )
                             } else if (entry != null && entry.isHoliday) {
+                                val holidayDisplay = entry.notes.trim().takeIf { it.isNotEmpty() } ?: "ছুটির দিন"
                                 Text(
-                                    text = "ছুটির দিন",
+                                    text = holidayDisplay,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF345FCE),
                                     textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(2.4f)
                                 )
                             } else {
@@ -1787,15 +1810,23 @@ fun EditValueDialog(
 fun EditOtRateDialog(
     initialUseAutomated: Boolean,
     initialCustomRate: Double,
-    automatedRate: Double,
+    initialFormula: String,
+    salary: Double,
     onDismiss: () -> Unit,
-    onSave: (Boolean, Double) -> Unit
+    onSave: (Boolean, Double, String) -> Unit
 ) {
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var useAutomated by remember { mutableStateOf(initialUseAutomated) }
+    val initFormula = initialFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+    var formulaTfv by remember(initialFormula) {
+        mutableStateOf(TextFieldValue(text = initFormula, selection = TextRange(initFormula.length)))
+    }
     val initStr = if (initialCustomRate > 0) initialCustomRate.toString() else "0"
     var tfv by remember(initialCustomRate) {
         mutableStateOf(TextFieldValue(text = initStr, selection = TextRange(0, initStr.length)))
+    }
+    val formulaEvaluation = remember(formulaTfv.text, salary) {
+        com.example.util.FormulaEvaluator.evaluateWithStatus(formulaTfv.text, salary)
     }
     val dismissWithKeyboard = {
         keyboardController?.hide()
@@ -1829,32 +1860,93 @@ fun EditOtRateDialog(
                 }
 
                 if (useAutomated) {
-                    // Show formula
+                    // Editable automated formula card
                     Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color(0xFFF1F8E9), shape = RoundedCornerShape(8.dp))
                             .padding(12.dp)
                     ) {
-                        Text(
-                            text = "স্বয়ংক্রিয় সূত্র (Formula):",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color(0xFF33691E)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "স্বয়ংক্রিয় সূত্র (Formula):",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color(0xFF33691E)
+                            )
+                            if (formulaTfv.text.trim() != UserMonthSettings.DEFAULT_OT_RATE_FORMULA) {
+                                Text(
+                                    text = "ডিফল্ট",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF1B5E20),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            val def = UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                                            formulaTfv = TextFieldValue(text = def, selection = TextRange(def.length))
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = formulaTfv,
+                            onValueChange = { formulaTfv = it },
+                            singleLine = true,
+                            isError = !formulaEvaluation.isValid,
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                fontSize = 14.sp,
+                                color = Color(0xFF1A1A1A)
+                            ),
+                            placeholder = { Text(UserMonthSettings.DEFAULT_OT_RATE_FORMULA, fontSize = 13.sp) },
+                            trailingIcon = {
+                                if (formulaTfv.text.isNotEmpty()) {
+                                    IconButton(onClick = { formulaTfv = TextFieldValue("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear formula", tint = Color(0xFF555555), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color(0xFF1A1A1A),
+                                unfocusedTextColor = Color(0xFF1A1A1A),
+                                errorTextColor = Color(0xFFC62828),
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                errorContainerColor = Color.White,
+                                cursorColor = Color(0xFF2E7D32),
+                                focusedBorderColor = Color(0xFF2E7D32),
+                                unfocusedBorderColor = Color(0xFF81C784),
+                                errorBorderColor = Color(0xFFC62828),
+                                focusedPlaceholderColor = Color(0xFF757575),
+                                unfocusedPlaceholderColor = Color(0xFF757575)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ot_formula_input")
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "ওটি রেট = ((Salary - ২৪৫০) / ১৫৬)",
-                            fontSize = 13.sp,
-                            color = Color.DarkGray
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = String.format(Locale.US, "বর্তমান রেট: ৳ %.2f", automatedRate),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            color = Color.Black
-                        )
+
+                        if (formulaEvaluation.isValid) {
+                            Text(
+                                text = String.format(Locale.US, "বর্তমান রেট: ৳ %.2f", formulaEvaluation.rate),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = Color.Black
+                            )
+                        } else {
+                            Text(
+                                text = formulaEvaluation.errorMessage ?: "সঠিক সূত্র লিখুন",
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = Color(0xFFC62828)
+                            )
+                        }
                     }
                 } else {
                     // Show custom input field
@@ -1893,10 +1985,12 @@ fun EditOtRateDialog(
         },
         confirmButton = {
             Button(
+                enabled = !useAutomated || formulaEvaluation.isValid,
                 onClick = {
                     keyboardController?.hide()
-                    val rate = tfv.text.toDoubleOrNull() ?: 0.0
-                    onSave(useAutomated, rate)
+                    val rate = tfv.text.toDoubleOrNull() ?: initialCustomRate
+                    val formulaToSave = formulaTfv.text.trim().ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+                    onSave(useAutomated, rate, formulaToSave)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E))
             ) {
@@ -1940,6 +2034,9 @@ fun EditOTEntryDialog(
     }
     var tfv by remember(day.dateString, initialText) {
         mutableStateOf(TextFieldValue(text = initialText, selection = TextRange(0, initialText.length)))
+    }
+    var noteText by remember(day.dateString, entry.notes) {
+        mutableStateOf(entry.notes)
     }
  
     val dismissWithKeyboard = {
@@ -2020,37 +2117,57 @@ fun EditOTEntryDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color(0xFF1A1A1A),
+                        unfocusedTextColor = Color(0xFF1A1A1A),
                         focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
+                        unfocusedContainerColor = Color.White,
+                        cursorColor = Color(0xFF16A085),
+                        focusedLabelColor = Color(0xFF16A085),
+                        unfocusedLabelColor = Color(0xFF555555),
+                        focusedBorderColor = Color(0xFF16A085),
+                        unfocusedBorderColor = Color(0xFFBDBDBD)
                     ),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(8.dp)
                 )
 
                 // Quick preset buttons for instant 1-tap input
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Quick Presets:", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
                     
-                    val commonHours = listOf("0", "3", "5", "7")
+                    val commonHours = listOf("0", "2", "3", "5", "8")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         commonHours.forEach { h ->
                             val isSelected = tfv.text == h
-                            SuggestionChip(
+                            Surface(
                                 onClick = {
                                     keyboardController?.hide()
                                     tfv = TextFieldValue(text = h, selection = TextRange(0, h.length))
                                 },
-                                label = { Text(text = "$h ঘ", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                                colors = SuggestionChipDefaults.suggestionChipColors(
-                                    containerColor = if (isSelected) Color(0xFF16A085) else Color(0xFFF0F4F8),
-                                    labelColor = if (isSelected) Color.White else Color(0xFF2C3E50)
-                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) Color(0xFF16A085) else Color(0xFFF0F4F8),
                                 border = if (isSelected) null else BorderStroke(0.8.dp, Color(0xFFCFD8DC)),
-                                modifier = Modifier.weight(1f)
-                            )
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 38.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = h,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color.White else Color(0xFF2C3E50),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -2059,7 +2176,7 @@ fun EditOTEntryDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Absent chip (000)
-                        val isAbsentSelected = tfv.text == "000"
+                        val isAbsentSelected = tfv.text.trim() == "000"
                         SuggestionChip(
                             onClick = {
                                 keyboardController?.hide()
@@ -2075,7 +2192,7 @@ fun EditOTEntryDialog(
                         )
 
                         // Holiday chip (0000)
-                        val isHolidaySelected = tfv.text == "0000"
+                        val isHolidaySelected = tfv.text.trim() == "0000"
                         SuggestionChip(
                             onClick = {
                                 keyboardController?.hide()
@@ -2088,6 +2205,51 @@ fun EditOTEntryDialog(
                             ),
                             border = BorderStroke(0.8.dp, Color(0xFF3498DB).copy(alpha = 0.5f)),
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    val trimmedSelection = tfv.text.trim()
+                    if (trimmedSelection == "000" || trimmedSelection == "0000") {
+                        OutlinedTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it },
+                            label = {
+                                Text(
+                                    if (trimmedSelection == "000") "অনুপস্থিত নোট (ঐচ্ছিক)"
+                                    else "ছুটির দিনের নোট (ঐচ্ছিক)"
+                                )
+                            },
+                            placeholder = {
+                                Text(
+                                    if (trimmedSelection == "000") "যেমন: অসুস্থতা, ব্যক্তিগত কাজ..."
+                                    else "যেমন: ঈদ ছুটি, সরকারি ছুটি..."
+                                )
+                            },
+                            trailingIcon = {
+                                if (noteText.isNotEmpty()) {
+                                    IconButton(onClick = { noteText = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear note", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            maxLines = 2,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color(0xFF1A1A1A),
+                                unfocusedTextColor = Color(0xFF1A1A1A),
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                cursorColor = Color(0xFF16A085),
+                                focusedLabelColor = Color(0xFF16A085),
+                                unfocusedLabelColor = Color(0xFF555555),
+                                focusedBorderColor = Color(0xFF16A085),
+                                unfocusedBorderColor = Color(0xFFBDBDBD),
+                                focusedPlaceholderColor = Color(0xFF757575),
+                                unfocusedPlaceholderColor = Color(0xFF757575)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ot_entry_note_input"),
+                            shape = RoundedCornerShape(8.dp)
                         )
                     }
                 }
@@ -2135,12 +2297,13 @@ fun EditOTEntryDialog(
                             }
  
                             if (isValid) {
+                                val finalNotes = if (finalAbsent || finalHoliday) noteText.trim() else ""
                                 onSave(
                                     entry.copy(
                                         otHour = finalHour,
                                         isHoliday = finalHoliday,
                                         isAbsent = finalAbsent,
-                                        notes = entry.notes
+                                        notes = finalNotes
                                     ),
                                     shouldDelete
                                 )
@@ -3292,24 +3455,36 @@ fun AppSettingsDialog(
     onSave: (DisplayFieldSettings) -> Unit
 ) {
     val context = LocalContext.current
-    val displayPrefs = remember { context.getSharedPreferences("display_settings_prefs", Context.MODE_PRIVATE) }
 
-    var showAbsentDeduction by remember { mutableStateOf(currentDisplaySettings.showAbsentDeduction) }
-    var showAdvance by remember { mutableStateOf(currentDisplaySettings.showAdvance) }
-    var showOtSalary by remember { mutableStateOf(currentDisplaySettings.showOtSalary) }
-    var showNightBill by remember { mutableStateOf(currentDisplaySettings.showNightBill) }
+    var showAbsentDeduction by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showAbsentDeduction) }
+    var showAdvance by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showAdvance) }
+    var showOtSalary by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showOtSalary) }
+    var showNightBill by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showNightBill) }
+
+    var reminderEnabled by remember { mutableStateOf(com.example.util.ReminderHelper.isEnabled(context)) }
+    var reminderHour by remember { mutableStateOf(com.example.util.ReminderHelper.getHour(context)) }
+    var reminderMinute by remember { mutableStateOf(com.example.util.ReminderHelper.getMinute(context)) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            reminderEnabled = false
+            Toast.makeText(context, "নোটিফিকেশন পারমিশন না দিলে রিমাইন্ডার দেখাবে না", Toast.LENGTH_LONG).show()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = {
             Button(
                 onClick = {
-                    displayPrefs.edit().apply {
-                        putBoolean("pref_show_absent_deduction", showAbsentDeduction)
-                        putBoolean("pref_show_advance", showAdvance)
-                        putBoolean("pref_show_ot_salary", showOtSalary)
-                        putBoolean("pref_show_night_bill", showNightBill)
-                    }.apply()
+                    com.example.util.ReminderHelper.saveAndApplySettings(
+                        context = context,
+                        enabled = reminderEnabled,
+                        hour = reminderHour,
+                        minute = reminderMinute
+                    )
 
                     Toast.makeText(context, "Settings saved successfully", Toast.LENGTH_SHORT).show()
                     onSave(
@@ -3347,7 +3522,7 @@ fun AppSettingsDialog(
                     modifier = Modifier.size(26.dp)
                 )
                 Text(
-                    text = "Display Settings",
+                    text = "Settings",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF2C3E50)
@@ -3362,6 +3537,122 @@ fun AppSettingsDialog(
                     .padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Section 1: Daily OT Reminder
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "দৈনিক ওটি রিমাইন্ডার",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2C3E50)
+                                )
+                                Text(
+                                    text = "আজকের ওটি খালি থাকলে নির্ধারিত সময়ে নোটিফিকেশন দিবে",
+                                    fontSize = 11.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                            Switch(
+                                checked = reminderEnabled,
+                                onCheckedChange = { checked ->
+                                    if (checked && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                        val hasPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!hasPerm) {
+                                            reminderEnabled = true
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            return@Switch
+                                        }
+                                    }
+                                    reminderEnabled = checked
+                                },
+                                modifier = Modifier.testTag("daily_reminder_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF1ABC9C)
+                                )
+                            )
+                        }
+
+                        if (reminderEnabled) {
+                            HorizontalDivider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .clickable {
+                                        android.app.TimePickerDialog(
+                                            context,
+                                            { _, selectedHour, selectedMinute ->
+                                                reminderHour = selectedHour
+                                                reminderMinute = selectedMinute
+                                            },
+                                            reminderHour,
+                                            reminderMinute,
+                                            false
+                                        ).show()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .testTag("reminder_time_picker_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Notifications,
+                                        contentDescription = "Reminder time",
+                                        tint = Color(0xFF16A085),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "রিমাইন্ডার সময়",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF2C3E50)
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xFFE0F2F1), shape = RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = com.example.util.ReminderHelper.formatTime12Hour(reminderHour, reminderMinute),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF00695C)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section 2: Field Visibility (Carry-forward per month)
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
@@ -3380,12 +3671,12 @@ fun AppSettingsDialog(
                             color = Color(0xFF2C3E50)
                         )
                         Text(
-                            text = "Choose which fields to show or hide in the salary summary:",
+                            text = "এই মাসের সেটিংস বর্তমান ও পরবর্তী মাসগুলোতে প্রযোজ্য হবে (আগের মাস অপরিবর্তিত থাকবে):",
                             fontSize = 11.sp,
                             color = Color.Gray
                         )
 
-                        Divider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
+                        HorizontalDivider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
 
                         // 1. Absent Deduction
                         FieldVisibilityToggleRow(
