@@ -10,9 +10,11 @@ import com.example.data.OTRepository
 import com.example.data.UserMonthSettings
 import com.example.util.DateUtils
 import com.example.util.FormulaEvaluator
+import com.example.util.MonthDay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.util.Calendar
 import java.util.Locale
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -31,6 +33,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showNightBill = prefs.getBoolean("pref_show_night_bill", true)
         )
     }
+    private val nightBillPrefs = application.getSharedPreferences("night_bill_suggestions_prefs", Context.MODE_PRIVATE)
+    private val savedNightBillTrigger = MutableStateFlow(0)
+    private val savedNastaBillTrigger = MutableStateFlow(0)
 
     // Multi-user Support ("user1", "user2", "user3")
     val activeUser = MutableStateFlow("user1")
@@ -42,6 +47,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Option to include night bill in Extra Salary and Final Salary calculation (default true)
     val includeNightBill = MutableStateFlow(true)
+
+    // Option to include nasta bill in Extra Salary and Final Salary calculation (default true)
+    val includeNastaBill = MutableStateFlow(true)
 
     // Option to exclude advance deduction from calculations
     val excludeAdvance = MutableStateFlow(false)
@@ -71,140 +79,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.getEntriesForMonth(user, year, month)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Distinct saved Night Bill amounts (persisted history + current month entries)
+    val nightBillSuggestions: StateFlow<List<Double>> = combine(
+        activeUser,
+        otEntries,
+        savedNightBillTrigger
+    ) { user, monthEntries, _ ->
+        val savedRaw = nightBillPrefs.getString("saved_$user", "").orEmpty()
+        val fromPrefs = savedRaw.split(",")
+            .mapNotNull { it.trim().toDoubleOrNull() }
+            .filter { it > 0.0 }
+        val fromMonth = monthEntries
+            .filter { !it.isAbsent && !it.isHoliday && it.nightBill > 0.0 }
+            .map { it.nightBill }
+        (fromPrefs + fromMonth)
+            .distinctBy { formatAmountKey(it) }
+            .take(8)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Distinct saved Nasta Bill amounts (persisted history + current month entries)
+    val nastaBillSuggestions: StateFlow<List<Double>> = combine(
+        activeUser,
+        otEntries,
+        savedNastaBillTrigger
+    ) { user, monthEntries, _ ->
+        val savedRaw = nightBillPrefs.getString("saved_nasta_$user", "").orEmpty()
+        val fromPrefs = savedRaw.split(",")
+            .mapNotNull { it.trim().toDoubleOrNull() }
+            .filter { it > 0.0 }
+        val fromMonth = monthEntries
+            .filter { !it.isAbsent && !it.isHoliday && it.nastaBill > 0.0 }
+            .map { it.nastaBill }
+        (fromPrefs + fromMonth)
+            .distinctBy { formatAmountKey(it) }
+            .take(8)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // Unified live salary and overtime computations
     val calculations: StateFlow<SalaryCalculations> = combine(
         otEntries,
         currentSettings,
-        combine(includeNightBill, excludeAdvance) { night, adv -> Pair(night, adv) },
+        combine(includeNightBill, includeNastaBill, excludeAdvance) { night, nasta, adv -> Triple(night, nasta, adv) },
         currentYear,
         currentMonth
     ) { entries, settings, toggles, year, month ->
         val nightToggled = toggles.first
-        val excludeAdv = toggles.second
-        val entriesMap = entries.associateBy { it.dateString }
+        val nastaToggled = toggles.second
+        val excludeAdv = toggles.third
         val daysInMonth = DateUtils.getDaysInMonth(year, month)
-
-        var totalOTVal = 0.0
-        var totalGOTVal = 0.0
-        var totalEOTVal = 0.0
-        var absentCount = 0
-        var halfNightCount = 0
-        var fullNightCount = 0
-
-        val todayString = DateUtils.getCurrentDateString()
-        for (day in daysInMonth) {
-            val entry = entriesMap[day.dateString]
-            if (day.dateString > todayString && entry == null) {
-                continue
-            }
-            val isWeekend = day.dayOfWeek == java.util.Calendar.FRIDAY
-            val isHoliday = entry?.isHoliday == true || (entry == null && isWeekend)
-            val isAbsent = entry?.isAbsent == true
-
-            if (isAbsent) {
-                absentCount++
-            } else if (isHoliday && entry == null) {
-                // Auto holiday, no OT hours
-            } else if (entry != null) {
-                if (entry.isHoliday) {
-                    // Manual holiday
-                } else {
-                    val rawHours = entry.otHour
-                    val absHours = kotlin.math.abs(rawHours)
-                    totalOTVal += absHours
-
-                    val isFriday = day.dayOfWeek == java.util.Calendar.FRIDAY
-                    val isNegZero = java.lang.Double.compare(rawHours, -0.0) == 0
-                    val normalMode = rawHours < 0.0 || isNegZero || (isFriday && rawHours == 0.0)
-
-                    val isHolidayOvertime = isFriday && !normalMode
-
-                    val (got, eot) = if (isHolidayOvertime) {
-                        Pair(0.0, absHours)
-                    } else {
-                        if (absHours <= 2.0) {
-                            Pair(absHours, 0.0)
-                        } else {
-                            Pair(2.0, absHours - 2.0)
-                        }
-                    }
-
-                    totalGOTVal += got
-                    totalEOTVal += eot
-
-                    // Night Bill rules formula: 0.5 for regular OT=7 / Friday OT=15; 1.0 for regular OT>7 / Friday OT>15
-                    if (isHolidayOvertime) {
-                        if (absHours == 15.0) {
-                            halfNightCount++
-                        } else if (absHours > 15.0) {
-                            fullNightCount++
-                        }
-                    } else {
-                        if (absHours == 7.0) {
-                            halfNightCount++
-                        } else if (absHours > 7.0) {
-                            fullNightCount++
-                        }
-                    }
-                }
-            }
-        }
-
-        val countNightVal = (halfNightCount * 0.5) + (fullNightCount * 1.0)
-
-        val salary = settings.salary
-        val rate = if (settings.useAutomatedOtRate) {
-            FormulaEvaluator.evaluateOtRate(settings.otRateFormula, salary)
-        } else {
-            settings.customOtRate
-        }
-
-        val finalBonus = if (absentCount > 0) 0.0 else settings.bonus
-        val totalWorkingDays = daysInMonth.size - absentCount
-
-        val perDayDeductRaw = if (salary > 2450.0) {
-            ((salary - 2450.0) / 1.5) / 30.0
-        } else {
-            0.0
-        }
-        val perDayDeductFormatted = try {
-            String.format(Locale.US, "%.1f", perDayDeductRaw).toDouble()
-        } catch (e: Exception) {
-            perDayDeductRaw
-        }
-
-        val absentDeduction = perDayDeductFormatted * absentCount
-
-        val otSalary = kotlin.math.round(totalOTVal * rate)
-        val gotSalary = kotlin.math.round(totalGOTVal * rate)
-        val eotSalary = kotlin.math.round(totalEOTVal * rate)
-        val nightBillVal = countNightVal * 200.0
-        val effectiveNightBill = if (nightToggled) nightBillVal else 0.0
-        val extraSalary = eotSalary + effectiveNightBill
-
-        val advanceDeducted = if (excludeAdv) 0.0 else settings.advance
-        val payslip = (salary + finalBonus + gotSalary) - advanceDeducted - kotlin.math.round(absentDeduction)
-        val finalSalary = payslip + extraSalary
-
-        SalaryCalculations(
-            totalOT = totalOTVal,
-            totalGOT = totalGOTVal,
-            totalEOT = totalEOTVal,
-            totalOTHours = totalOTVal,
-            otSalary = otSalary,
-            gotSalary = gotSalary,
-            eotSalary = eotSalary,
-            extraSalary = extraSalary,
-            nightBill = nightBillVal,
-            countNight = countNightVal,
-            halfNightCount = halfNightCount,
-            fullNightCount = fullNightCount,
-            absentCount = absentCount,
-            perDayDeduction = perDayDeductFormatted,
-            absentDeduction = absentDeduction,
-            rate = rate,
-            payslip = payslip,
-            finalSalary = if (finalSalary < 0.0) 0.0 else finalSalary
+        calculateMonthMetrics(
+            daysInMonth = daysInMonth,
+            entries = entries,
+            settings = settings,
+            includeNightBill = nightToggled,
+            includeNastaBill = nastaToggled,
+            excludeAdvance = excludeAdv,
+            todayString = DateUtils.getCurrentDateString()
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SalaryCalculations())
 
@@ -213,6 +143,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (userId.isNotEmpty()) {
             activeUser.value = userId
             includeNightBill.value = true
+            includeNastaBill.value = true
             excludeAdvance.value = false
         }
     }
@@ -226,22 +157,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return resolveSettingsForMonth(user, mKey, allSettings, legacyDisplayDefaults)
     }
 
-    fun updateDisplaySettings(
+    fun updateAppSettings(
         showAbsentDeduction: Boolean,
         showAdvance: Boolean,
         showOtSalary: Boolean,
-        showNightBill: Boolean
+        showNightBill: Boolean,
+        offDayOfWeek: Int,
+        customizeNightBill: Boolean,
+        customizeNastaBill: Boolean
     ) {
         viewModelScope.launch {
             val user = activeUser.value
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
+            val validOffDay = offDayOfWeek.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY }
+                ?: Calendar.FRIDAY
+            val markDisplayExplicit = cur.isDisplaySettingsExplicitlySet ||
+                showAbsentDeduction != cur.showAbsentDeduction ||
+                showAdvance != cur.showAdvance ||
+                showOtSalary != cur.showOtSalary ||
+                showNightBill != cur.showNightBill
+            val markOffDayExplicit = cur.isOffDayExplicitlySet || validOffDay != cur.offDayOfWeek
+            val markCustomizeNightExplicit = cur.isCustomizeNightBillExplicitlySet ||
+                customizeNightBill != cur.customizeNightBill
+            val markCustomizeNastaExplicit = cur.isCustomizeNastaBillExplicitlySet ||
+                customizeNastaBill != cur.customizeNastaBill
             val updated = cur.copy(
                 showAbsentDeduction = showAbsentDeduction,
                 showAdvance = showAdvance,
                 showOtSalary = showOtSalary,
                 showNightBill = showNightBill,
-                isDisplaySettingsExplicitlySet = true
+                isDisplaySettingsExplicitlySet = markDisplayExplicit,
+                offDayOfWeek = validOffDay,
+                isOffDayExplicitlySet = markOffDayExplicit,
+                customizeNightBill = customizeNightBill,
+                isCustomizeNightBillExplicitlySet = markCustomizeNightExplicit,
+                customizeNastaBill = customizeNastaBill,
+                isCustomizeNastaBillExplicitlySet = markCustomizeNastaExplicit
             )
             repository.insertSettings(updated)
             com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
@@ -287,7 +239,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val user = activeUser.value
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
-            val updated = cur.copy(customOtRate = newRate)
+            val updated = cur.copy(
+                useAutomatedOtRate = false,
+                customOtRate = newRate,
+                isOtRateExplicitlySet = true
+            )
             repository.insertSettings(updated)
             com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
@@ -330,6 +286,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         includeNightBill.value = !includeNightBill.value
     }
 
+    fun toggleNastaBill() {
+        includeNastaBill.value = !includeNastaBill.value
+    }
+
     fun toggleExcludeAdvance() {
         excludeAdvance.value = !excludeAdvance.value
     }
@@ -340,20 +300,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         otHour: Double,
         isHoliday: Boolean,
         isAbsent: Boolean,
-        notes: String = ""
+        notes: String = "",
+        nightBill: Double = 0.0,
+        nastaBill: Double = 0.0
     ) {
         viewModelScope.launch {
+            val user = activeUser.value
+            val sanitizedNightBill = if (isHoliday || isAbsent || nightBill < 0.0) 0.0 else nightBill
+            val sanitizedNastaBill = if (isHoliday || isAbsent || nastaBill < 0.0) 0.0 else nastaBill
+            if (sanitizedNightBill > 0.0) {
+                rememberNightBillAmount(user, sanitizedNightBill)
+            }
+            if (sanitizedNastaBill > 0.0) {
+                rememberNastaBillAmount(user, sanitizedNastaBill)
+            }
             val entry = OTEntry(
-                userId = activeUser.value,
+                userId = user,
                 dateString = dateString,
                 otHour = otHour,
                 isHoliday = isHoliday,
                 isAbsent = isAbsent,
-                notes = notes
+                notes = notes,
+                nightBill = sanitizedNightBill,
+                nastaBill = sanitizedNastaBill
             )
             repository.insertEntry(entry)
-            com.example.util.FirebaseSyncHelper.uploadOTEntry(activeUser.value, entry)
+            com.example.util.FirebaseSyncHelper.uploadOTEntry(user, entry)
         }
+    }
+
+    private fun rememberNightBillAmount(userId: String, amount: Double) {
+        if (amount <= 0.0) return
+        val existing = nightBillPrefs.getString("saved_$userId", "").orEmpty()
+            .split(",")
+            .mapNotNull { it.trim().toDoubleOrNull() }
+            .filter { it > 0.0 }
+        val key = formatAmountKey(amount)
+        val updated = (listOf(amount) + existing.filterNot { formatAmountKey(it) == key }).take(8)
+        nightBillPrefs.edit()
+            .putString("saved_$userId", updated.joinToString(",") { formatAmountKey(it) })
+            .apply()
+        savedNightBillTrigger.value++
+    }
+
+    private fun rememberNastaBillAmount(userId: String, amount: Double) {
+        if (amount <= 0.0) return
+        val existing = nightBillPrefs.getString("saved_nasta_$userId", "").orEmpty()
+            .split(",")
+            .mapNotNull { it.trim().toDoubleOrNull() }
+            .filter { it > 0.0 }
+        val key = formatAmountKey(amount)
+        val updated = (listOf(amount) + existing.filterNot { formatAmountKey(it) == key }).take(8)
+        nightBillPrefs.edit()
+            .putString("saved_nasta_$userId", updated.joinToString(",") { formatAmountKey(it) })
+            .apply()
+        savedNastaBillTrigger.value++
     }
 
     fun deleteOTEntry(dateString: String) {
@@ -412,7 +413,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val allEntries = db.otEntryDao().getAllEntriesList()
             val allSettings = db.userMonthSettingsDao().getAllSettingsList()
-            val backup = DatabaseBackup(version = 4, entries = allEntries, settings = allSettings)
+            val backup = DatabaseBackup(version = 8, entries = allEntries, settings = allSettings)
             val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
             val adapter = moshi.adapter(DatabaseBackup::class.java)
             adapter.toJson(backup)
@@ -438,25 +439,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (backup.settings.isNotEmpty()) {
                 val normalizedSettings = backup.settings.map { setting ->
                     val formula = setting.otRateFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+                    val validOffDay = setting.offDayOfWeek.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY } ?: Calendar.FRIDAY
                     val hasDisplayDiff = !setting.showAbsentDeduction || !setting.showAdvance || !setting.showOtSalary || !setting.showNightBill
+                    val hasOffDayDiff = validOffDay != Calendar.FRIDAY
+                    val effectiveCustomNight = if (backup.version < 6 && !setting.isCustomizeNightBillExplicitlySet) {
+                        true
+                    } else {
+                        setting.customizeNightBill
+                    }
+                    val hasNastaDiff = setting.customizeNastaBill
+                    val hasExplicitOtRate = setting.isOtRateExplicitlySet || (!setting.useAutomatedOtRate && setting.customOtRate > 0.0)
                     when {
                         backup.version < 2 -> setting.copy(
                             otRateFormula = formula,
+                            offDayOfWeek = validOffDay,
+                            customizeNightBill = effectiveCustomNight,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
                             isSalaryExplicitlySet = setting.isSalaryExplicitlySet || setting.salary > 0.0,
                             isBonusExplicitlySet = setting.isBonusExplicitlySet || setting.bonus > 0.0,
                             isFormulaExplicitlySet = setting.isFormulaExplicitlySet || formula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA,
-                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff
+                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff,
+                            isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
+                            isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
                         backup.version < 3 -> setting.copy(
                             otRateFormula = formula,
+                            offDayOfWeek = validOffDay,
+                            customizeNightBill = effectiveCustomNight,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
                             isBonusExplicitlySet = setting.isBonusExplicitlySet || setting.bonus > 0.0,
-                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff
+                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff,
+                            isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
+                            isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
                         backup.version < 4 -> setting.copy(
                             otRateFormula = formula,
-                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff
+                            offDayOfWeek = validOffDay,
+                            customizeNightBill = effectiveCustomNight,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
+                            isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff,
+                            isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
+                            isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
-                        else -> setting.copy(otRateFormula = formula)
+                        backup.version < 5 -> setting.copy(
+                            otRateFormula = formula,
+                            offDayOfWeek = validOffDay,
+                            customizeNightBill = effectiveCustomNight,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
+                            isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
+                            isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
+                        )
+                        backup.version < 6 -> setting.copy(
+                            otRateFormula = formula,
+                            offDayOfWeek = validOffDay,
+                            customizeNightBill = effectiveCustomNight,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
+                            isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
+                        )
+                        backup.version < 7 -> setting.copy(
+                            otRateFormula = formula,
+                            offDayOfWeek = validOffDay,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
+                            isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
+                        )
+                        backup.version < 8 -> setting.copy(
+                            otRateFormula = formula,
+                            offDayOfWeek = validOffDay,
+                            useAutomatedOtRate = false,
+                            isOtRateExplicitlySet = hasExplicitOtRate
+                        )
+                        else -> setting.copy(otRateFormula = formula, offDayOfWeek = validOffDay, useAutomatedOtRate = false)
                     }
                 }
                 db.userMonthSettingsDao().insertAllSettings(normalizedSettings)
@@ -567,14 +625,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 toggles to false
             }
 
+            val (resolvedOffDay, offDayExplicit) = if (exact != null && exact.isOffDayExplicitlySet) {
+                (exact.offDayOfWeek.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY } ?: Calendar.FRIDAY) to true
+            } else {
+                val inheritedOffDay = upToTarget.lastOrNull { it.isOffDayExplicitlySet }?.offDayOfWeek
+                    ?: upToTarget.lastOrNull {
+                        it.offDayOfWeek in Calendar.SUNDAY..Calendar.SATURDAY && it.offDayOfWeek != Calendar.FRIDAY
+                    }?.offDayOfWeek
+                val finalOffDay = (inheritedOffDay ?: exact?.offDayOfWeek)
+                    ?.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY }
+                    ?: Calendar.FRIDAY
+                finalOffDay to false
+            }
+
+            val (resolvedCustomizeNightBill, customizeNightBillExplicit) = if (exact != null && exact.isCustomizeNightBillExplicitlySet) {
+                exact.customizeNightBill to true
+            } else {
+                val inheritedCustomize = upToTarget.lastOrNull { it.isCustomizeNightBillExplicitlySet }?.customizeNightBill
+                (inheritedCustomize ?: true) to false
+            }
+
+            val (resolvedCustomizeNastaBill, customizeNastaBillExplicit) = if (exact != null && exact.isCustomizeNastaBillExplicitlySet) {
+                exact.customizeNastaBill to true
+            } else {
+                val inheritedNasta = upToTarget.lastOrNull { it.isCustomizeNastaBillExplicitlySet }?.customizeNastaBill
+                    ?: upToTarget.lastOrNull { it.customizeNastaBill }?.customizeNastaBill
+                (inheritedNasta ?: (exact?.customizeNastaBill ?: false)) to false
+            }
+
+            val (resolvedOtRate, otRateExplicit) = if (exact != null && exact.isOtRateExplicitlySet) {
+                exact.customOtRate to true
+            } else {
+                val inheritedOtRate = upToTarget.lastOrNull { it.isOtRateExplicitlySet }?.customOtRate
+                    ?: upToTarget.lastOrNull { !it.useAutomatedOtRate && it.customOtRate > 0.0 }?.customOtRate
+                    ?: upToTarget.lastOrNull { it.customOtRate > 0.0 }?.customOtRate
+                (inheritedOtRate ?: (exact?.customOtRate ?: 0.0)) to false
+            }
+
             return UserMonthSettings(
                 userId = userId,
                 monthKey = monthKey,
                 salary = resolvedSalary,
                 bonus = resolvedBonus,
                 advance = exact?.advance ?: 0.0,
-                useAutomatedOtRate = exact?.useAutomatedOtRate ?: true,
-                customOtRate = exact?.customOtRate ?: 0.0,
+                useAutomatedOtRate = false,
+                customOtRate = resolvedOtRate,
+                isOtRateExplicitlySet = otRateExplicit,
                 otRateFormula = resolvedFormula,
                 isSalaryExplicitlySet = salaryExplicit,
                 isBonusExplicitlySet = bonusExplicit,
@@ -583,7 +679,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showAdvance = resolvedDisplay.showAdvance,
                 showOtSalary = resolvedDisplay.showOtSalary,
                 showNightBill = resolvedDisplay.showNightBill,
-                isDisplaySettingsExplicitlySet = displayExplicit
+                isDisplaySettingsExplicitlySet = displayExplicit,
+                offDayOfWeek = resolvedOffDay,
+                isOffDayExplicitlySet = offDayExplicit,
+                customizeNightBill = resolvedCustomizeNightBill,
+                isCustomizeNightBillExplicitlySet = customizeNightBillExplicit,
+                customizeNastaBill = resolvedCustomizeNastaBill,
+                isCustomizeNastaBillExplicitlySet = customizeNastaBillExplicit
+            )
+        }
+
+        private fun formatAmountKey(amount: Double): String {
+            return if (amount % 1.0 == 0.0) {
+                amount.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.1f", amount)
+            }
+        }
+
+        internal fun calculateMonthMetrics(
+            daysInMonth: List<MonthDay>,
+            entries: List<OTEntry>,
+            settings: UserMonthSettings,
+            includeNightBill: Boolean,
+            excludeAdvance: Boolean,
+            todayString: String = DateUtils.getCurrentDateString(),
+            includeNastaBill: Boolean = true
+        ): SalaryCalculations {
+            val entriesMap = entries.associateBy { it.dateString }
+            val offDayOfWeek = settings.offDayOfWeek.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY } ?: Calendar.FRIDAY
+            val customizeNightBill = settings.customizeNightBill
+            val customizeNastaBill = settings.customizeNastaBill
+
+            var totalOTVal = 0.0
+            var totalGOTVal = 0.0
+            var totalEOTVal = 0.0
+            var absentCount = 0
+            var manualNightBillTotal = 0.0
+            var manualNastaBillTotal = 0.0
+
+            for (day in daysInMonth) {
+                val entry = entriesMap[day.dateString]
+                if (day.dateString > todayString && entry == null) {
+                    continue
+                }
+                val isOffDay = day.dayOfWeek == offDayOfWeek
+                val isHoliday = entry?.isHoliday == true || (entry == null && isOffDay)
+                val isAbsent = entry?.isAbsent == true
+
+                if (isAbsent) {
+                    absentCount++
+                } else if (isHoliday && entry == null) {
+                    // Auto weekly off day, no OT hours
+                } else if (entry != null) {
+                    if (entry.isHoliday) {
+                        // Manual holiday
+                    } else {
+                        val rawHours = entry.otHour
+                        val absHours = kotlin.math.abs(rawHours)
+                        totalOTVal += absHours
+
+                        val isNegZero = java.lang.Double.compare(rawHours, -0.0) == 0
+                        val normalMode = rawHours < 0.0 || isNegZero || (isOffDay && rawHours == 0.0)
+
+                        val isHolidayOvertime = isOffDay && !normalMode
+
+                        val (got, eot) = if (isHolidayOvertime) {
+                            Pair(0.0, absHours)
+                        } else {
+                            if (absHours <= 2.0) {
+                                Pair(absHours, 0.0)
+                            } else {
+                                Pair(2.0, absHours - 2.0)
+                            }
+                        }
+
+                        totalGOTVal += got
+                        totalEOTVal += eot
+
+                        if (customizeNightBill) {
+                            manualNightBillTotal += entry.nightBill.coerceAtLeast(0.0)
+                        }
+                        if (customizeNastaBill) {
+                            manualNastaBillTotal += entry.nastaBill.coerceAtLeast(0.0)
+                        }
+                    }
+                }
+            }
+
+            val salary = settings.salary
+            val rate = settings.customOtRate.coerceAtLeast(0.0)
+
+            val finalBonus = if (absentCount > 0) 0.0 else settings.bonus
+
+            val perDayDeductRaw = if (salary > 2450.0) {
+                ((salary - 2450.0) / 1.5) / 30.0
+            } else {
+                0.0
+            }
+            val perDayDeductFormatted = try {
+                String.format(Locale.US, "%.1f", perDayDeductRaw).toDouble()
+            } catch (e: Exception) {
+                perDayDeductRaw
+            }
+
+            val absentDeduction = perDayDeductFormatted * absentCount
+
+            val otSalary = kotlin.math.round(totalOTVal * rate)
+            val gotSalary = kotlin.math.round(totalGOTVal * rate)
+            val eotSalary = kotlin.math.round(totalEOTVal * rate)
+            val nightBillVal = if (customizeNightBill) manualNightBillTotal else 0.0
+            val effectiveNightBill = if (includeNightBill) nightBillVal else 0.0
+            val nastaBillVal = if (customizeNastaBill) manualNastaBillTotal else 0.0
+            val effectiveNastaBill = if (includeNastaBill) nastaBillVal else 0.0
+            val extraSalary = eotSalary + effectiveNightBill + effectiveNastaBill
+
+            val advanceDeducted = if (excludeAdvance) 0.0 else settings.advance
+            val payslip = (salary + finalBonus + gotSalary) - advanceDeducted - kotlin.math.round(absentDeduction)
+            val finalSalary = payslip + extraSalary
+
+            return SalaryCalculations(
+                totalOT = totalOTVal,
+                totalGOT = totalGOTVal,
+                totalEOT = totalEOTVal,
+                totalOTHours = totalOTVal,
+                otSalary = otSalary,
+                gotSalary = gotSalary,
+                eotSalary = eotSalary,
+                extraSalary = extraSalary,
+                nightBill = nightBillVal,
+                nastaBill = nastaBillVal,
+                absentCount = absentCount,
+                perDayDeduction = perDayDeductFormatted,
+                absentDeduction = absentDeduction,
+                rate = rate,
+                payslip = payslip,
+                finalSalary = if (finalSalary < 0.0) 0.0 else finalSalary
             )
         }
     }
@@ -612,6 +843,7 @@ data class SalaryCalculations(
     val eotSalary: Double = 0.0,
     val extraSalary: Double = 0.0,
     val nightBill: Double = 0.0,
+    val nastaBill: Double = 0.0,
     val countNight: Double = 0.0,
     val halfNightCount: Int = 0,
     val fullNightCount: Int = 0,

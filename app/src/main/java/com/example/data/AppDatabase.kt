@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [OTEntry::class, UserMonthSettings::class], version = 4, exportSchema = false)
+@Database(entities = [OTEntry::class, UserMonthSettings::class], version = 8, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun otEntryDao(): OTEntryDao
     abstract fun userMonthSettingsDao(): UserMonthSettingsDao
@@ -42,6 +42,38 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ot_entries ADD COLUMN nightBill REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN offDayOfWeek INTEGER NOT NULL DEFAULT 6")
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isOffDayExplicitlySet INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN customizeNightBill INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isCustomizeNightBillExplicitlySet INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE user_month_settings SET customizeNightBill = 1 WHERE isCustomizeNightBillExplicitlySet = 0")
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ot_entries ADD COLUMN nastaBill REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN customizeNastaBill INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isCustomizeNastaBillExplicitlySet INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isOtRateExplicitlySet INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE user_month_settings SET isOtRateExplicitlySet = 1 WHERE useAutomatedOtRate = 0 AND customOtRate > 0.0")
+                db.execSQL("UPDATE user_month_settings SET useAutomatedOtRate = 0")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -49,7 +81,15 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "ot_manager_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .build()
                 INSTANCE = instance
                 instance

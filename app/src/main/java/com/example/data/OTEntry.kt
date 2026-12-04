@@ -15,5 +15,7 @@ data class OTEntry(
     val isHoliday: Boolean = false,
     @get:PropertyName("isAbsent")
     val isAbsent: Boolean = false,
-    val notes: String = ""
+    val notes: String = "",
+    val nightBill: Double = 0.0,
+    val nastaBill: Double = 0.0
 )

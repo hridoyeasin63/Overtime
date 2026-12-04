@@ -7,6 +7,7 @@ import com.example.data.UserMonthSettings
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
+import java.util.Calendar
 
 object FirebaseSyncHelper {
     private val db by lazy { FirebaseFirestore.getInstance() }
@@ -21,6 +22,7 @@ object FirebaseSyncHelper {
                 "advance" to settings.advance,
                 "useAutomatedOtRate" to settings.useAutomatedOtRate,
                 "customOtRate" to settings.customOtRate,
+                "isOtRateExplicitlySet" to settings.isOtRateExplicitlySet,
                 "otRateFormula" to settings.otRateFormula,
                 "isSalaryExplicitlySet" to settings.isSalaryExplicitlySet,
                 "isBonusExplicitlySet" to settings.isBonusExplicitlySet,
@@ -29,7 +31,13 @@ object FirebaseSyncHelper {
                 "showAdvance" to settings.showAdvance,
                 "showOtSalary" to settings.showOtSalary,
                 "showNightBill" to settings.showNightBill,
-                "isDisplaySettingsExplicitlySet" to settings.isDisplaySettingsExplicitlySet
+                "isDisplaySettingsExplicitlySet" to settings.isDisplaySettingsExplicitlySet,
+                "offDayOfWeek" to settings.offDayOfWeek,
+                "isOffDayExplicitlySet" to settings.isOffDayExplicitlySet,
+                "customizeNightBill" to settings.customizeNightBill,
+                "isCustomizeNightBillExplicitlySet" to settings.isCustomizeNightBillExplicitlySet,
+                "customizeNastaBill" to settings.customizeNastaBill,
+                "isCustomizeNastaBillExplicitlySet" to settings.isCustomizeNastaBillExplicitlySet
             )
             db.collection("users")
                 .document(userId)
@@ -58,7 +66,9 @@ object FirebaseSyncHelper {
                 "isAbsent" to entry.isAbsent,
                 "absent" to entry.isAbsent,
                 "status" to status,
-                "notes" to entry.notes
+                "notes" to entry.notes,
+                "nightBill" to if (entry.isAbsent || entry.isHoliday) 0.0 else entry.nightBill,
+                "nastaBill" to if (entry.isAbsent || entry.isHoliday) 0.0 else entry.nastaBill
             )
             db.collection("users")
                 .document(userId)
@@ -114,8 +124,10 @@ object FirebaseSyncHelper {
                 val salary = doc.getDouble("salary") ?: 0.0
                 val bonus = doc.getDouble("bonus") ?: 0.0
                 val advance = doc.getDouble("advance") ?: 0.0
-                val useAutomatedOtRate = doc.getBoolean("useAutomatedOtRate") ?: true
+                val cloudUseAutomated = doc.getBoolean("useAutomatedOtRate") ?: true
                 val customOtRate = doc.getDouble("customOtRate") ?: 0.0
+                val isOtRateExplicitlySet = doc.getBoolean("isOtRateExplicitlySet")
+                    ?: (!cloudUseAutomated && customOtRate > 0.0)
                 val otRateFormula = doc.getString("otRateFormula")?.takeIf { it.isNotBlank() }
                     ?: UserMonthSettings.DEFAULT_OT_RATE_FORMULA
                 val isSalaryExplicitlySet = doc.getBoolean("isSalaryExplicitlySet") ?: (salary > 0.0)
@@ -128,6 +140,20 @@ object FirebaseSyncHelper {
                 val showNightBill = doc.getBoolean("showNightBill") ?: true
                 val isDisplaySettingsExplicitlySet = doc.getBoolean("isDisplaySettingsExplicitlySet")
                     ?: (!showAbsentDeduction || !showAdvance || !showOtSalary || !showNightBill)
+                val offDayOfWeek = (doc.getLong("offDayOfWeek")?.toInt())
+                    ?.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY }
+                    ?: Calendar.FRIDAY
+                val isOffDayExplicitlySet = doc.getBoolean("isOffDayExplicitlySet")
+                    ?: (offDayOfWeek != Calendar.FRIDAY)
+                val isCustomizeNightBillExplicitlySet = doc.getBoolean("isCustomizeNightBillExplicitlySet") ?: false
+                val customizeNightBill = if (isCustomizeNightBillExplicitlySet) {
+                    doc.getBoolean("customizeNightBill") ?: true
+                } else {
+                    true
+                }
+                val customizeNastaBill = doc.getBoolean("customizeNastaBill") ?: false
+                val isCustomizeNastaBillExplicitlySet = doc.getBoolean("isCustomizeNastaBillExplicitlySet")
+                    ?: customizeNastaBill
 
                 val setting = UserMonthSettings(
                     userId = userId,
@@ -135,8 +161,9 @@ object FirebaseSyncHelper {
                     salary = salary,
                     bonus = bonus,
                     advance = advance,
-                    useAutomatedOtRate = useAutomatedOtRate,
+                    useAutomatedOtRate = false,
                     customOtRate = customOtRate,
+                    isOtRateExplicitlySet = isOtRateExplicitlySet,
                     otRateFormula = otRateFormula,
                     isSalaryExplicitlySet = isSalaryExplicitlySet,
                     isBonusExplicitlySet = isBonusExplicitlySet,
@@ -145,7 +172,13 @@ object FirebaseSyncHelper {
                     showAdvance = showAdvance,
                     showOtSalary = showOtSalary,
                     showNightBill = showNightBill,
-                    isDisplaySettingsExplicitlySet = isDisplaySettingsExplicitlySet
+                    isDisplaySettingsExplicitlySet = isDisplaySettingsExplicitlySet,
+                    offDayOfWeek = offDayOfWeek,
+                    isOffDayExplicitlySet = isOffDayExplicitlySet,
+                    customizeNightBill = customizeNightBill,
+                    isCustomizeNightBillExplicitlySet = isCustomizeNightBillExplicitlySet,
+                    customizeNastaBill = customizeNastaBill,
+                    isCustomizeNastaBillExplicitlySet = isCustomizeNastaBillExplicitlySet
                 )
                 localDb.userMonthSettingsDao().insertSettings(setting)
             }
@@ -195,6 +228,10 @@ object FirebaseSyncHelper {
 
                 val finalOtHour = if (isHoliday || isAbsent) 0.0 else otHour
                 val notes = doc.getString("notes") ?: (existingLocal?.notes ?: "")
+                val cloudNightBill = doc.getDouble("nightBill") ?: (existingLocal?.nightBill ?: 0.0)
+                val finalNightBill = if (isHoliday || isAbsent || cloudNightBill < 0.0) 0.0 else cloudNightBill
+                val cloudNastaBill = doc.getDouble("nastaBill") ?: (existingLocal?.nastaBill ?: 0.0)
+                val finalNastaBill = if (isHoliday || isAbsent || cloudNastaBill < 0.0) 0.0 else cloudNastaBill
 
                 val entry = OTEntry(
                     userId = userId,
@@ -202,7 +239,9 @@ object FirebaseSyncHelper {
                     otHour = finalOtHour,
                     isHoliday = isHoliday,
                     isAbsent = isAbsent,
-                    notes = notes
+                    notes = notes,
+                    nightBill = finalNightBill,
+                    nastaBill = finalNastaBill
                 )
                 localDb.otEntryDao().insertEntry(entry)
 

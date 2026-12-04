@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -103,6 +106,7 @@ fun OvertimeApp(
     val month by viewModel.currentMonth.collectAsStateWithLifecycle()
     val day by viewModel.currentDay.collectAsStateWithLifecycle()
     val includeNightBill by viewModel.includeNightBill.collectAsStateWithLifecycle()
+    val includeNastaBill by viewModel.includeNastaBill.collectAsStateWithLifecycle()
     val excludeAdvance by viewModel.excludeAdvance.collectAsStateWithLifecycle()
 
     val otEntries by viewModel.otEntries.collectAsStateWithLifecycle()
@@ -311,6 +315,7 @@ fun OvertimeApp(
     var showDeveloperDialog by remember { mutableStateOf(false) }
     var customProfileUpdateKey by remember { mutableStateOf(System.currentTimeMillis()) }
     var showAppSettingsDialog by remember { mutableStateOf(false) }
+    var showUserGuideScreen by remember { mutableStateOf(false) }
     var editingDay by remember { mutableStateOf<MonthDay?>(null) }
     var activeEditDialog by remember { mutableStateOf<String?>(null) } // "salary", "bonus", "advance"
     val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -383,6 +388,8 @@ fun OvertimeApp(
             day = mDay,
             entry = existingEntry,
             hasExistingEntry = hasExistingEntry,
+            customizeNightBill = settings.customizeNightBill,
+            customizeNastaBill = settings.customizeNastaBill,
             onDismiss = { editingDay = null },
             onSave = { updatedEntry, shouldDelete ->
                 if (shouldDelete) {
@@ -393,7 +400,9 @@ fun OvertimeApp(
                         otHour = updatedEntry.otHour,
                         isHoliday = updatedEntry.isHoliday,
                         isAbsent = updatedEntry.isAbsent,
-                        notes = updatedEntry.notes
+                        notes = updatedEntry.notes,
+                        nightBill = updatedEntry.nightBill,
+                        nastaBill = updatedEntry.nastaBill
                     )
                 }
                 editingDay = null
@@ -440,14 +449,14 @@ fun OvertimeApp(
             )
         }
         "ot_rate" -> {
-            EditOtRateDialog(
-                initialUseAutomated = settings.useAutomatedOtRate,
-                initialCustomRate = settings.customOtRate,
-                initialFormula = settings.otRateFormula,
-                salary = settings.salary,
+            EditValueDialog(
+                title = "OT Rate Edit",
+                prompt = "নতুন OT Rate পরিমাণ দিন",
+                initialValue = settings.customOtRate,
+                allowDecimals = true,
                 onDismiss = { activeEditDialog = null },
-                onSave = { useAutomated, newValue, newFormula ->
-                    viewModel.updateOtRateSettings(useAutomated, newValue, newFormula)
+                onSave = { newValue ->
+                    viewModel.updateCustomOtRate(newValue)
                     activeEditDialog = null
                 }
             )
@@ -547,15 +556,25 @@ fun OvertimeApp(
     if (showAppSettingsDialog) {
         AppSettingsDialog(
             currentDisplaySettings = displaySettings,
+            currentOffDayOfWeek = settings.offDayOfWeek,
+            currentCustomizeNightBill = settings.customizeNightBill,
+            currentCustomizeNastaBill = settings.customizeNastaBill,
             onDismissRequest = { showAppSettingsDialog = false },
-            onSave = { updatedSettings ->
-                viewModel.updateDisplaySettings(
+            onSave = { updatedSettings, offDayOfWeek, customizeNightBill, customizeNastaBill ->
+                viewModel.updateAppSettings(
                     showAbsentDeduction = updatedSettings.showAbsentDeduction,
                     showAdvance = updatedSettings.showAdvance,
                     showOtSalary = updatedSettings.showOtSalary,
-                    showNightBill = updatedSettings.showNightBill
+                    showNightBill = updatedSettings.showNightBill,
+                    offDayOfWeek = offDayOfWeek,
+                    customizeNightBill = customizeNightBill,
+                    customizeNastaBill = customizeNastaBill
                 )
                 showAppSettingsDialog = false
+            },
+            onOpenUserGuide = {
+                showAppSettingsDialog = false
+                showUserGuideScreen = true
             }
         )
     }
@@ -564,6 +583,14 @@ fun OvertimeApp(
         DeveloperInfoDialog(
             onDismissRequest = { showDeveloperDialog = false }
         )
+    }
+
+    if (showUserGuideScreen) {
+        com.example.ui.UserManualGuideScreen(
+            onBack = { showUserGuideScreen = false },
+            modifier = modifier
+        )
+        return
     }
 
     Column(
@@ -597,6 +624,9 @@ fun OvertimeApp(
             monthDays = monthDays,
             entriesMap = entriesMap,
             calculations = calculations,
+            offDayOfWeek = settings.offDayOfWeek,
+            customizeNightBill = settings.customizeNightBill,
+            customizeNastaBill = settings.customizeNastaBill,
             onRowDoubleClick = { mDay ->
                 editingDay = mDay
             },
@@ -616,6 +646,7 @@ fun OvertimeApp(
             settings = settings,
             calculations = calculations,
             includeNightBill = includeNightBill,
+            includeNastaBill = includeNastaBill,
             excludeAdvance = excludeAdvance,
             displayFieldSettings = displaySettings,
             onEditSalary = { activeEditDialog = "salary" },
@@ -623,6 +654,7 @@ fun OvertimeApp(
             onEditAdvance = { activeEditDialog = "advance" },
             onEditOtRate = { activeEditDialog = "ot_rate" },
             onToggleNightBill = { viewModel.toggleNightBill() },
+            onToggleNastaBill = { viewModel.toggleNastaBill() },
             onToggleExcludeAdvance = { viewModel.toggleExcludeAdvance() }
         )
 
@@ -1024,9 +1056,51 @@ fun DataTableSubsection(
     monthDays: List<MonthDay>,
     entriesMap: Map<String, OTEntry>,
     calculations: SalaryCalculations,
+    offDayOfWeek: Int = Calendar.FRIDAY,
+    customizeNightBill: Boolean = true,
+    customizeNastaBill: Boolean = false,
     onRowDoubleClick: (MonthDay) -> Unit,
     onRowLongClick: (MonthDay) -> Unit
 ) {
+    val bothBillsEnabled = customizeNightBill && customizeNastaBill
+    val oneBillEnabled = customizeNightBill || customizeNastaBill
+    val dateWeight = when {
+        bothBillsEnabled -> 0.65f
+        oneBillEnabled -> 0.7f
+        else -> 0.8f
+    }
+    val dayWeight = if (bothBillsEnabled) 1.15f else 1.2f
+    val otWeight = when {
+        bothBillsEnabled -> 0.55f
+        oneBillEnabled -> 0.6f
+        else -> 0.8f
+    }
+    val gotWeight = otWeight
+    val eotWeight = otWeight
+    val nbWeight = when {
+        bothBillsEnabled -> 0.7f
+        customizeNightBill -> 0.8f
+        else -> 0f
+    }
+    val nastaWeight = when {
+        bothBillsEnabled -> 0.7f
+        customizeNastaBill -> 0.8f
+        else -> 0f
+    }
+    val mergedDataWeight = otWeight + gotWeight + eotWeight + nbWeight + nastaWeight
+    val footerLabelWeight = dateWeight + dayWeight
+    val rowHorizontalPadding = if (bothBillsEnabled) 8.dp else 12.dp
+    val headerFontSize = when {
+        bothBillsEnabled -> 11.sp
+        oneBillEnabled -> 12.sp
+        else -> 13.sp
+    }
+    val cellFontSize = when {
+        bothBillsEnabled -> 11.sp
+        oneBillEnabled -> 12.sp
+        else -> 13.sp
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1041,13 +1115,19 @@ fun DataTableSubsection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF3498DB))
-                    .padding(vertical = 10.dp, horizontal = 12.dp)
+                    .padding(vertical = 10.dp, horizontal = rowHorizontalPadding)
             ) {
-                Text("তারিখ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
-                Text("দিন", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Start, modifier = Modifier.weight(1.2f))
-                Text("OT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
-                Text("GOT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
-                Text("EOT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(0.8f))
+                Text("তারিখ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(dateWeight))
+                Text("দিন", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Start, modifier = Modifier.weight(dayWeight))
+                Text("OT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(otWeight))
+                Text("GOT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(gotWeight))
+                Text("EOT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(eotWeight))
+                if (customizeNightBill) {
+                    Text("N/B", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nbWeight))
+                }
+                if (customizeNastaBill) {
+                    Text("Nasta", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nastaWeight))
+                }
             }
 
             // Scrollable day records column
@@ -1056,7 +1136,7 @@ fun DataTableSubsection(
             Column(modifier = Modifier.fillMaxWidth()) {
                 monthDays.forEach { day ->
                     val entry = entriesMap[day.dateString]
-                    val isWeekend = day.dayOfWeek == Calendar.FRIDAY
+                    val isWeekend = day.dayOfWeek == offDayOfWeek
                     val isHoliday = entry?.isHoliday == true || (entry == null && isWeekend)
                     val isAbsent = entry?.isAbsent == true
                     val isToday = day.dateString == todayString
@@ -1081,12 +1161,12 @@ fun DataTableSubsection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 0.dp, horizontal = 12.dp),
+                                .padding(vertical = 0.dp, horizontal = rowHorizontalPadding),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Date string with calendar circle if isToday
                             Box(
-                                modifier = Modifier.weight(0.8f),
+                                modifier = Modifier.weight(dateWeight),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isToday) {
@@ -1098,7 +1178,7 @@ fun DataTableSubsection(
                                     ) {
                                         Text(
                                             text = String.format(Locale.US, "%02d", day.dayOfMonth),
-                                            fontSize = 13.sp,
+                                            fontSize = cellFontSize,
                                             fontWeight = FontWeight.ExtraBold,
                                             textAlign = TextAlign.Center,
                                             color = Color.White
@@ -1118,37 +1198,17 @@ fun DataTableSubsection(
                             // Weekday name
                             Text(
                                 text = day.dayNameBengali,
-                                fontSize = 13.sp,
+                                fontSize = cellFontSize,
                                 color = if (isHoliday && (!isFuture || entry != null || isWeekend)) Color(0xFF345FCE) else Color.Black,
                                 fontWeight = if ((isHoliday && (!isFuture || entry != null || isWeekend)) || isToday) FontWeight.Bold else FontWeight.Normal,
                                 textAlign = TextAlign.Start,
-                                modifier = Modifier.weight(1.2f),
+                                modifier = Modifier.weight(dayWeight),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
 
                             // Overtime details list
-                            val showBlank = false
-                            if (showBlank) {
-                                Text(
-                                    text = "",
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(0.8f)
-                                )
-                                Text(
-                                    text = "",
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(0.8f)
-                                )
-                                Text(
-                                    text = "",
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(0.8f)
-                                )
-                            } else if (isAbsent) {
+                            if (isAbsent) {
                                 val absentDisplay = entry?.notes?.trim()?.takeIf { it.isNotEmpty() } ?: "অনুপস্থিত"
                                 Text(
                                     text = absentDisplay,
@@ -1158,7 +1218,7 @@ fun DataTableSubsection(
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(2.4f)
+                                    modifier = Modifier.weight(mergedDataWeight)
                                 )
                             } else if (isHoliday && entry == null) {
                                 Text(
@@ -1167,7 +1227,7 @@ fun DataTableSubsection(
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF345FCE),
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(2.4f)
+                                    modifier = Modifier.weight(mergedDataWeight)
                                 )
                             } else if (entry != null && entry.isHoliday) {
                                 val holidayDisplay = entry.notes.trim().takeIf { it.isNotEmpty() } ?: "ছুটির দিন"
@@ -1179,12 +1239,14 @@ fun DataTableSubsection(
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(2.4f)
+                                    modifier = Modifier.weight(mergedDataWeight)
                                 )
                             } else {
                                 val otHours = entry?.otHour ?: 0.0
                                 val absHours = kotlin.math.abs(otHours)
-                                val (got, eot) = if (day.dayOfWeek == Calendar.FRIDAY && otHours > 0.0) {
+                                val isNegZero = java.lang.Double.compare(otHours, -0.0) == 0
+                                val normalMode = otHours < 0.0 || isNegZero || (isWeekend && otHours == 0.0)
+                                val (got, eot) = if (isWeekend && !normalMode) {
                                     Pair(0.0, absHours)
                                 } else {
                                     if (absHours <= 2.0) Pair(absHours, 0.0) else Pair(2.0, absHours - 2.0)
@@ -1198,33 +1260,73 @@ fun DataTableSubsection(
 
                                 Text(
                                     text = otDisplay,
-                                    fontSize = 13.sp,
+                                    fontSize = cellFontSize,
                                     textAlign = TextAlign.Center,
                                     color = Color.Black,
                                     modifier = Modifier
-                                        .weight(0.8f)
+                                        .weight(otWeight)
                                         .alpha(rowAlpha)
                                 )
 
                                 Text(
                                     text = gotDisplay,
-                                    fontSize = 13.sp,
+                                    fontSize = cellFontSize,
                                     textAlign = TextAlign.Center,
                                     color = Color.Black,
                                     modifier = Modifier
-                                        .weight(0.8f)
+                                        .weight(gotWeight)
                                         .alpha(rowAlpha)
                                 )
 
                                 Text(
                                     text = eotDisplay,
-                                    fontSize = 13.sp,
+                                    fontSize = cellFontSize,
                                     textAlign = TextAlign.Center,
                                     color = Color.Black,
                                     modifier = Modifier
-                                        .weight(0.8f)
+                                        .weight(eotWeight)
                                         .alpha(rowAlpha)
                                 )
+
+                                if (customizeNightBill) {
+                                    val nbDisplay = if (entry == null) {
+                                        ""
+                                    } else if (entry.nightBill > 0.0) {
+                                        formatHours(entry.nightBill)
+                                    } else {
+                                        "0"
+                                    }
+                                    Text(
+                                        text = nbDisplay,
+                                        fontSize = cellFontSize,
+                                        textAlign = TextAlign.Center,
+                                        color = if (entry != null && entry.nightBill > 0.0) Color(0xFFE67E22) else Color.Black,
+                                        fontWeight = if (entry != null && entry.nightBill > 0.0) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier
+                                            .weight(nbWeight)
+                                            .alpha(rowAlpha)
+                                    )
+                                }
+
+                                if (customizeNastaBill) {
+                                    val nastaDisplay = if (entry == null) {
+                                        ""
+                                    } else if (entry.nastaBill > 0.0) {
+                                        formatHours(entry.nastaBill)
+                                    } else {
+                                        "0"
+                                    }
+                                    Text(
+                                        text = nastaDisplay,
+                                        fontSize = cellFontSize,
+                                        textAlign = TextAlign.Center,
+                                        color = if (entry != null && entry.nastaBill > 0.0) Color(0xFF00897B) else Color.Black,
+                                        fontWeight = if (entry != null && entry.nastaBill > 0.0) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier
+                                            .weight(nastaWeight)
+                                            .alpha(rowAlpha)
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider(color = Color(0xFFECEFF1))
@@ -1237,55 +1339,78 @@ fun DataTableSubsection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFFE0F7FA))
-                    .padding(vertical = 12.dp, horizontal = 12.dp),
+                    .padding(vertical = 12.dp, horizontal = rowHorizontalPadding),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Total Hours",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = cellFontSize,
                     color = Color.Black,
-                    modifier = Modifier.weight(2.0f)
+                    modifier = Modifier.weight(footerLabelWeight)
                 )
 
                 Text(
                     text = formatHours(calculations.totalOT),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = cellFontSize,
                     textAlign = TextAlign.Center,
                     color = Color.Black,
-                    modifier = Modifier.weight(0.8f)
+                    modifier = Modifier.weight(otWeight)
                 )
 
                 Text(
                     text = formatHours(calculations.totalGOT),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = cellFontSize,
                     textAlign = TextAlign.Center,
                     color = Color.Black,
-                    modifier = Modifier.weight(0.8f)
+                    modifier = Modifier.weight(gotWeight)
                 )
 
                 Text(
                     text = formatHours(calculations.totalEOT),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = cellFontSize,
                     textAlign = TextAlign.Center,
                     color = Color.Black,
-                    modifier = Modifier.weight(0.8f)
+                    modifier = Modifier.weight(eotWeight)
                 )
+
+                if (customizeNightBill) {
+                    Text(
+                        text = formatHours(calculations.nightBill),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = cellFontSize,
+                        textAlign = TextAlign.Center,
+                        color = Color(0xFFE67E22),
+                        modifier = Modifier.weight(nbWeight)
+                    )
+                }
+
+                if (customizeNastaBill) {
+                    Text(
+                        text = formatHours(calculations.nastaBill),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = cellFontSize,
+                        textAlign = TextAlign.Center,
+                        color = Color(0xFF00897B),
+                        modifier = Modifier.weight(nastaWeight)
+                    )
+                }
             }
         }
     }
 }
 
 // Salary table computations grid
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SalarySettingsWidget(
     settings: UserMonthSettings,
     calculations: SalaryCalculations,
     includeNightBill: Boolean,
+    includeNastaBill: Boolean = true,
     excludeAdvance: Boolean,
     displayFieldSettings: DisplayFieldSettings = DisplayFieldSettings(),
     onEditSalary: () -> Unit,
@@ -1293,6 +1418,7 @@ fun SalarySettingsWidget(
     onEditAdvance: () -> Unit,
     onEditOtRate: () -> Unit,
     onToggleNightBill: () -> Unit,
+    onToggleNastaBill: () -> Unit = {},
     onToggleExcludeAdvance: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1346,9 +1472,7 @@ fun SalarySettingsWidget(
                     ) {
                         SalaryWidgetRow(
                             label = "OT Rate",
-                            value = String.format(Locale.US, "৳ %.2f", calculations.rate),
-                            indicatorText = if (settings.useAutomatedOtRate) "Auto" else "Manual",
-                            indicatorColor = if (settings.useAutomatedOtRate) Color(0xFF2E7D32) else Color(0xFFC62828)
+                            value = String.format(Locale.US, "৳ %.2f", calculations.rate)
                         )
                     }
                 }
@@ -1435,11 +1559,6 @@ fun SalarySettingsWidget(
 
                 // 7. Night Bill
                 if (displayFieldSettings.showNightBill) {
-                    val nightIndicatorText = if (calculations.countNight > 0) {
-                        "(0.5×${calculations.halfNightCount} + 1×${calculations.fullNightCount})"
-                    } else {
-                        ""
-                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1448,10 +1567,23 @@ fun SalarySettingsWidget(
                     ) {
                         SalaryWidgetRow(
                             label = "Night Bill",
-                            value = String.format(Locale.US, "৳ %.0f", calculations.nightBill),
-                            indicatorText = nightIndicatorText,
-                            indicatorColor = Color(0xFFE67E22),
-                            fontSizeIndicator = 10.sp
+                            value = String.format(Locale.US, "৳ %.0f", calculations.nightBill)
+                        )
+                    }
+                }
+
+                // 8. Nasta Bill (shown when Nasta bill option is enabled in Settings)
+                if (settings.customizeNastaBill) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFE0F7FA), shape = RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("salary_row_nasta_bill")
+                    ) {
+                        SalaryWidgetRow(
+                            label = "Nasta Bill",
+                            value = String.format(Locale.US, "৳ %.0f", calculations.nastaBill)
                         )
                     }
                 }
@@ -1539,7 +1671,15 @@ fun SalarySettingsWidget(
         val finalBrush = Brush.linearGradient(
             colors = listOf(Color(0xFF22C55E), Color(0xFF16A34A))
         )
-        val hasButtons = (settings.advance > 0.0) || (calculations.countNight > 0)
+        val hasButtons = (settings.advance > 0.0) || (calculations.nightBill > 0.0) || (calculations.nastaBill > 0.0)
+        val pillShape = RoundedCornerShape(5.dp)
+        val activePillBg = Color(0xFFD1FAE5)
+        val activePillBorder = Color(0xFFA7F3D0)
+        val activePillContent = Color(0xFF065F46)
+        val inactivePillBg = Color(0xFF064E3B).copy(alpha = 0.28f)
+        val inactivePillBorder = Color.White.copy(alpha = 0.35f)
+        val inactivePillContent = Color.White.copy(alpha = 0.85f)
+
         Card(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
@@ -1547,93 +1687,147 @@ fun SalarySettingsWidget(
             colors = CardDefaults.cardColors(containerColor = Color.Transparent),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
         ) {
-            if (hasButtons) {
+            Column(
+                modifier = Modifier
+                    .background(finalBrush)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = "Final Salary",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    modifier = Modifier.align(Alignment.Start)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    modifier = Modifier
-                        .background(finalBrush)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
-                        Text(
-                            text = "Final Salary",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = String.format(Locale.US, "৳ %,.0f", calculations.finalSalary),
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 22.sp
-                        )
-                    }
+                    if (hasButtons) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (settings.advance > 0.0) {
+                                val isAdvActive = !excludeAdvance
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier
+                                        .clip(pillShape)
+                                        .background(if (isAdvActive) activePillBg else inactivePillBg)
+                                        .border(
+                                            0.8.dp,
+                                            if (isAdvActive) activePillBorder else inactivePillBorder,
+                                            pillShape
+                                        )
+                                        .clickable { onToggleExcludeAdvance() }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("toggle_advance_button")
+                                ) {
+                                    if (isAdvActive) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Advance included",
+                                            tint = activePillContent,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "adv",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = if (isAdvActive) activePillContent else inactivePillContent,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (settings.advance > 0.0) {
-                            Button(
-                                onClick = onToggleExcludeAdvance,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White.copy(alpha = 0.25f),
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = if (excludeAdvance) "- adv" else "+ adv",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp
-                                )
+                            if (calculations.nightBill > 0.0) {
+                                val isNightActive = includeNightBill
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier
+                                        .clip(pillShape)
+                                        .background(if (isNightActive) activePillBg else inactivePillBg)
+                                        .border(
+                                            0.8.dp,
+                                            if (isNightActive) activePillBorder else inactivePillBorder,
+                                            pillShape
+                                        )
+                                        .clickable { onToggleNightBill() }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("toggle_night_bill_button")
+                                ) {
+                                    if (isNightActive) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Night bill included",
+                                            tint = activePillContent,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "night",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = if (isNightActive) activePillContent else inactivePillContent,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            if (calculations.nastaBill > 0.0) {
+                                val isNastaActive = includeNastaBill
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier
+                                        .clip(pillShape)
+                                        .background(if (isNastaActive) activePillBg else inactivePillBg)
+                                        .border(
+                                            0.8.dp,
+                                            if (isNastaActive) activePillBorder else inactivePillBorder,
+                                            pillShape
+                                        )
+                                        .clickable { onToggleNastaBill() }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("toggle_nasta_bill_button")
+                                ) {
+                                    if (isNastaActive) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Nasta bill included",
+                                            tint = activePillContent,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "nasta",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = if (isNastaActive) activePillContent else inactivePillContent,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
-
-                        if (calculations.countNight > 0) {
-                            Button(
-                                onClick = onToggleNightBill,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White.copy(alpha = 0.25f),
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = if (includeNightBill) "- Night" else "+ Night",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .background(finalBrush)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "Final Salary",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        modifier = Modifier.align(Alignment.Start)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+
                     Text(
                         text = String.format(Locale.US, "৳ %,.0f", calculations.finalSalary),
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 22.sp,
-                        modifier = Modifier.align(Alignment.End)
+                        maxLines = 1
                     )
                 }
             }
@@ -1746,11 +1940,22 @@ fun EditValueDialog(
     title: String,
     prompt: String,
     initialValue: Double,
+    allowDecimals: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (Double) -> Unit
 ) {
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val initStr = if (initialValue > 0) initialValue.toInt().toString() else "0"
+    val initStr = remember(initialValue, allowDecimals) {
+        if (initialValue > 0.0) {
+            if (allowDecimals && initialValue % 1.0 != 0.0) {
+                initialValue.toString()
+            } else {
+                initialValue.toInt().toString()
+            }
+        } else {
+            "0"
+        }
+    }
     var tfv by remember(initialValue) {
         mutableStateOf(TextFieldValue(text = initStr, selection = TextRange(0, initStr.length)))
     }
@@ -1767,8 +1972,9 @@ fun EditValueDialog(
                 OutlinedTextField(
                     value = tfv,
                     onValueChange = { newTfv ->
-                        val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
-                        if (cleanText.length <= 8) {
+                        val cleanText = newTfv.text.filter { it.isDigit() || (allowDecimals && it == '.') }
+                        val validDotCount = if (allowDecimals) cleanText.count { it == '.' } <= 1 else true
+                        if (validDotCount && cleanText.length <= 8) {
                             tfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
                         }
                     },
@@ -1779,7 +1985,9 @@ fun EditValueDialog(
                             }
                         }
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (allowDecimals) KeyboardType.Decimal else KeyboardType.Number
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1805,212 +2013,15 @@ fun EditValueDialog(
     )
 }
 
-// Native alert input helper prompt for OT Rate with toggle support
-@Composable
-fun EditOtRateDialog(
-    initialUseAutomated: Boolean,
-    initialCustomRate: Double,
-    initialFormula: String,
-    salary: Double,
-    onDismiss: () -> Unit,
-    onSave: (Boolean, Double, String) -> Unit
-) {
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    var useAutomated by remember { mutableStateOf(initialUseAutomated) }
-    val initFormula = initialFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
-    var formulaTfv by remember(initialFormula) {
-        mutableStateOf(TextFieldValue(text = initFormula, selection = TextRange(initFormula.length)))
-    }
-    val initStr = if (initialCustomRate > 0) initialCustomRate.toString() else "0"
-    var tfv by remember(initialCustomRate) {
-        mutableStateOf(TextFieldValue(text = initStr, selection = TextRange(0, initStr.length)))
-    }
-    val formulaEvaluation = remember(formulaTfv.text, salary) {
-        com.example.util.FormulaEvaluator.evaluateWithStatus(formulaTfv.text, salary)
-    }
-    val dismissWithKeyboard = {
-        keyboardController?.hide()
-        onDismiss()
-    }
-
-    AlertDialog(
-        onDismissRequest = dismissWithKeyboard,
-        title = { Text("OT Rate Edit", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Toggle row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (useAutomated) "Auto" else "Manual",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = if (useAutomated) Color(0xFF2E7D32) else Color(0xFFC62828)
-                    )
-                    Switch(
-                        checked = useAutomated,
-                        onCheckedChange = { useAutomated = it }
-                    )
-                }
-
-                if (useAutomated) {
-                    // Editable automated formula card
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFF1F8E9), shape = RoundedCornerShape(8.dp))
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "স্বয়ংক্রিয় সূত্র (Formula):",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = Color(0xFF33691E)
-                            )
-                            if (formulaTfv.text.trim() != UserMonthSettings.DEFAULT_OT_RATE_FORMULA) {
-                                Text(
-                                    text = "ডিফল্ট",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF1B5E20),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            val def = UserMonthSettings.DEFAULT_OT_RATE_FORMULA
-                                            formulaTfv = TextFieldValue(text = def, selection = TextRange(def.length))
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = formulaTfv,
-                            onValueChange = { formulaTfv = it },
-                            singleLine = true,
-                            isError = !formulaEvaluation.isValid,
-                            textStyle = androidx.compose.ui.text.TextStyle(
-                                fontSize = 14.sp,
-                                color = Color(0xFF1A1A1A)
-                            ),
-                            placeholder = { Text(UserMonthSettings.DEFAULT_OT_RATE_FORMULA, fontSize = 13.sp) },
-                            trailingIcon = {
-                                if (formulaTfv.text.isNotEmpty()) {
-                                    IconButton(onClick = { formulaTfv = TextFieldValue("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear formula", tint = Color(0xFF555555), modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color(0xFF1A1A1A),
-                                unfocusedTextColor = Color(0xFF1A1A1A),
-                                errorTextColor = Color(0xFFC62828),
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White,
-                                errorContainerColor = Color.White,
-                                cursorColor = Color(0xFF2E7D32),
-                                focusedBorderColor = Color(0xFF2E7D32),
-                                unfocusedBorderColor = Color(0xFF81C784),
-                                errorBorderColor = Color(0xFFC62828),
-                                focusedPlaceholderColor = Color(0xFF757575),
-                                unfocusedPlaceholderColor = Color(0xFF757575)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ot_formula_input")
-                        )
-
-                        if (formulaEvaluation.isValid) {
-                            Text(
-                                text = String.format(Locale.US, "বর্তমান রেট: ৳ %.2f", formulaEvaluation.rate),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                color = Color.Black
-                            )
-                        } else {
-                            Text(
-                                text = formulaEvaluation.errorMessage ?: "সঠিক সূত্র লিখুন",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = Color(0xFFC62828)
-                            )
-                        }
-                    }
-                } else {
-                    // Show custom input field
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "নতুন ওটি রেট দিন (Manual Rate):",
-                            fontSize = 14.sp,
-                            color = Color.Gray
-                        )
-                        OutlinedTextField(
-                            value = tfv,
-                            onValueChange = { newTfv ->
-                                val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
-                                if (cleanText.length <= 8) {
-                                    tfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
-                                }
-                            },
-                            trailingIcon = {
-                                if (tfv.text.isNotEmpty()) {
-                                    IconButton(onClick = { tfv = TextFieldValue("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("যেমন: ১০০.০") }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !useAutomated || formulaEvaluation.isValid,
-                onClick = {
-                    keyboardController?.hide()
-                    val rate = tfv.text.toDoubleOrNull() ?: initialCustomRate
-                    val formulaToSave = formulaTfv.text.trim().ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
-                    onSave(useAutomated, rate, formulaToSave)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E))
-            ) {
-                Text("OK", color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = dismissWithKeyboard) {
-                Text("Cancel")
-            }
-        }
-    )
-}
-
 // Native dialog editor for detailed day edit
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditOTEntryDialog(
     day: MonthDay,
     entry: OTEntry,
     hasExistingEntry: Boolean,
+    customizeNightBill: Boolean = true,
+    customizeNastaBill: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (OTEntry, Boolean) -> Unit
 ) {
@@ -2038,201 +2049,141 @@ fun EditOTEntryDialog(
     var noteText by remember(day.dateString, entry.notes) {
         mutableStateOf(entry.notes)
     }
- 
+    val initialNightBillText = remember(day.dateString, entry.nightBill, hasExistingEntry) {
+        if (hasExistingEntry && entry.nightBill > 0.0) {
+            formatHours(entry.nightBill)
+        } else {
+            ""
+        }
+    }
+    var nightBillTfv by remember(day.dateString, initialNightBillText) {
+        mutableStateOf(TextFieldValue(text = initialNightBillText, selection = TextRange(0, initialNightBillText.length)))
+    }
+    val initialNastaBillText = remember(day.dateString, entry.nastaBill, hasExistingEntry) {
+        if (hasExistingEntry && entry.nastaBill > 0.0) {
+            formatHours(entry.nastaBill)
+        } else {
+            ""
+        }
+    }
+    var nastaBillTfv by remember(day.dateString, initialNastaBillText) {
+        mutableStateOf(TextFieldValue(text = initialNastaBillText, selection = TextRange(0, initialNastaBillText.length)))
+    }
+    val scrollState = rememberScrollState()
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
     val dismissWithKeyboard = {
         keyboardController?.hide()
         onDismiss()
     }
 
-    Dialog(onDismissRequest = dismissWithKeyboard) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+    Dialog(
+        onDismissRequest = dismissWithKeyboard,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+                .clickable(
+                    interactionSource = scrimInteraction,
+                    indication = null,
+                    onClick = dismissWithKeyboard
+                )
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
                 modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        val parts = day.dateString.split("-")
-                        val monthVal = parts.getOrNull(1)?.toIntOrNull() ?: 1
-                        Text(
-                            text = "${day.dayOfMonth} ${DateUtils.getEnglishMonthName(monthVal)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF16A085)
-                        )
-                        Text(
-                            text = day.dayNameBengali,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.Gray
-                        )
-                    }
-                    IconButton(onClick = dismissWithKeyboard) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
-                }
- 
-                HorizontalDivider()
- 
-                Text(
-                    text = "💡 টিপ:  000= অনুপস্থিত। 0000=ছুটির দিন",
-                    fontSize = 11.sp,
-                    color = Color(0xFF555555),
-                    fontWeight = FontWeight.Medium
-                )
- 
-                OutlinedTextField(
-                    value = tfv,
-                    onValueChange = { newTfv ->
-                        val cleanText = newTfv.text.filter { it.isDigit() || it == '.' || it == '-' }
-                        if (cleanText.length <= 5) {
-                            tfv = if (cleanText == newTfv.text) {
-                                newTfv
-                            } else {
-                                newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
-                            }
-                        }
-                    },
-                    label = { Text("Edit OT Hours") },
-                    placeholder = { Text("OT Hours") },
-                    trailingIcon = {
-                        if (tfv.text.isNotEmpty()) {
-                            IconButton(onClick = { tfv = TextFieldValue("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color(0xFF1A1A1A),
-                        unfocusedTextColor = Color(0xFF1A1A1A),
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        cursorColor = Color(0xFF16A085),
-                        focusedLabelColor = Color(0xFF16A085),
-                        unfocusedLabelColor = Color(0xFF555555),
-                        focusedBorderColor = Color(0xFF16A085),
-                        unfocusedBorderColor = Color(0xFFBDBDBD)
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = 580.dp)
+                    .clickable(
+                        interactionSource = cardInteraction,
+                        indication = null,
+                        onClick = {}
                     ),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp)
-                )
-
-                // Quick preset buttons for instant 1-tap input
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Quick Presets:", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-                    
-                    val commonHours = listOf("0", "2", "3", "5", "8")
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    // Pinned Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        commonHours.forEach { h ->
-                            val isSelected = tfv.text == h
-                            Surface(
-                                onClick = {
-                                    keyboardController?.hide()
-                                    tfv = TextFieldValue(text = h, selection = TextRange(0, h.length))
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) Color(0xFF16A085) else Color(0xFFF0F4F8),
-                                border = if (isSelected) null else BorderStroke(0.8.dp, Color(0xFFCFD8DC)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 38.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = h,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) Color.White else Color(0xFF2C3E50),
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                        Column {
+                            val parts = day.dateString.split("-")
+                            val monthVal = parts.getOrNull(1)?.toIntOrNull() ?: 1
+                            Text(
+                                text = "${day.dayOfMonth} ${DateUtils.getEnglishMonthName(monthVal)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF16A085)
+                            )
+                            Text(
+                                text = day.dayNameBengali,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.Gray
+                            )
+                        }
+                        IconButton(onClick = dismissWithKeyboard) {
+                            Icon(Icons.Default.Close, contentDescription = "Close")
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    HorizontalDivider(modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+
+                    // Scrollable Body
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(scrollState)
+                            .testTag("ot_dialog_scroll_body"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Absent chip (000)
-                        val isAbsentSelected = tfv.text.trim() == "000"
-                        SuggestionChip(
-                            onClick = {
-                                keyboardController?.hide()
-                                tfv = TextFieldValue(text = "000", selection = TextRange(0, 3))
-                            },
-                            label = { Text("000 (অনুপস্থিত)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = if (isAbsentSelected) Color(0xFFE74C3C) else Color(0xFFFDEDEC),
-                                labelColor = if (isAbsentSelected) Color.White else Color(0xFFC0392B)
-                            ),
-                            border = BorderStroke(0.8.dp, Color(0xFFE74C3C).copy(alpha = 0.5f)),
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = "💡 টিপ:  000= অনুপস্থিত। 0000=ছুটির দিন",
+                            fontSize = 11.sp,
+                            color = Color(0xFF555555),
+                            fontWeight = FontWeight.Medium
                         )
 
-                        // Holiday chip (0000)
-                        val isHolidaySelected = tfv.text.trim() == "0000"
-                        SuggestionChip(
-                            onClick = {
-                                keyboardController?.hide()
-                                tfv = TextFieldValue(text = "0000", selection = TextRange(0, 4))
-                            },
-                            label = { Text("0000 (ছুটির দিন)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = if (isHolidaySelected) Color(0xFF3498DB) else Color(0xFFEBF5FB),
-                                labelColor = if (isHolidaySelected) Color.White else Color(0xFF2980B9)
-                            ),
-                            border = BorderStroke(0.8.dp, Color(0xFF3498DB).copy(alpha = 0.5f)),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    val trimmedSelection = tfv.text.trim()
-                    if (trimmedSelection == "000" || trimmedSelection == "0000") {
                         OutlinedTextField(
-                            value = noteText,
-                            onValueChange = { noteText = it },
-                            label = {
-                                Text(
-                                    if (trimmedSelection == "000") "অনুপস্থিত নোট (ঐচ্ছিক)"
-                                    else "ছুটির দিনের নোট (ঐচ্ছিক)"
-                                )
-                            },
-                            placeholder = {
-                                Text(
-                                    if (trimmedSelection == "000") "যেমন: অসুস্থতা, ব্যক্তিগত কাজ..."
-                                    else "যেমন: ঈদ ছুটি, সরকারি ছুটি..."
-                                )
-                            },
-                            trailingIcon = {
-                                if (noteText.isNotEmpty()) {
-                                    IconButton(onClick = { noteText = "" }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Clear note", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                            value = tfv,
+                            onValueChange = { newTfv ->
+                                val cleanText = newTfv.text.filter { it.isDigit() || it == '.' || it == '-' }
+                                if (cleanText.length <= 5) {
+                                    tfv = if (cleanText == newTfv.text) {
+                                        newTfv
+                                    } else {
+                                        newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
                                     }
                                 }
                             },
-                            maxLines = 2,
+                            label = { Text("Edit OT Hours") },
+                            placeholder = { Text("OT Hours") },
+                            trailingIcon = {
+                                if (tfv.text.isNotEmpty()) {
+                                    IconButton(onClick = { tfv = TextFieldValue("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = Color(0xFF1A1A1A),
                                 unfocusedTextColor = Color(0xFF1A1A1A),
@@ -2242,79 +2193,279 @@ fun EditOTEntryDialog(
                                 focusedLabelColor = Color(0xFF16A085),
                                 unfocusedLabelColor = Color(0xFF555555),
                                 focusedBorderColor = Color(0xFF16A085),
-                                unfocusedBorderColor = Color(0xFFBDBDBD),
-                                focusedPlaceholderColor = Color(0xFF757575),
-                                unfocusedPlaceholderColor = Color(0xFF757575)
+                                unfocusedBorderColor = Color(0xFFBDBDBD)
                             ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ot_entry_note_input"),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(8.dp)
                         )
-                    }
-                }
- 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = dismissWithKeyboard) {
-                        Text("বাতিল")
-                    }
- 
-                    Spacer(modifier = Modifier.width(8.dp))
- 
-                    Button(
-                        onClick = {
-                            keyboardController?.hide()
-                            val trimmed = tfv.text.trim()
-                            var isValid = false
-                            var finalHour = 0.0
-                            var finalHoliday = false
-                            var finalAbsent = false
-                            var shouldDelete = false
- 
-                            if (trimmed == "000") {
-                                finalAbsent = true
-                                isValid = true
-                            } else if (trimmed == "0000") {
-                                finalHoliday = true
-                                isValid = true
-                            } else if (trimmed.isEmpty()) {
-                                shouldDelete = true
-                                isValid = true
-                            } else {
-                                val num = trimmed.toDoubleOrNull()
-                                if (num != null && num in -24.0..24.0) {
-                                    if (num > 0.0 && num < 1.0) {
-                                        // invalid positive OT
-                                    } else {
-                                        finalHour = num
-                                        isValid = true
-                                    }
-                                }
-                            }
- 
-                            if (isValid) {
-                                val finalNotes = if (finalAbsent || finalHoliday) noteText.trim() else ""
-                                onSave(
-                                    entry.copy(
-                                        otHour = finalHour,
-                                        isHoliday = finalHoliday,
-                                        isAbsent = finalAbsent,
-                                        notes = finalNotes
+
+                        // Quick absent & holiday buttons
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // Absent chip (000)
+                                val isAbsentSelected = tfv.text.trim() == "000"
+                                SuggestionChip(
+                                    onClick = {
+                                        tfv = TextFieldValue(text = "000", selection = TextRange(0, 3))
+                                    },
+                                    label = { Text("000 (অনুপস্থিত)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                    colors = SuggestionChipDefaults.suggestionChipColors(
+                                        containerColor = if (isAbsentSelected) Color(0xFFE74C3C) else Color(0xFFFDEDEC),
+                                        labelColor = if (isAbsentSelected) Color.White else Color(0xFFC0392B)
                                     ),
-                                    shouldDelete
+                                    border = BorderStroke(0.8.dp, Color(0xFFE74C3C).copy(alpha = 0.5f)),
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                // Holiday chip (0000)
+                                val isHolidaySelected = tfv.text.trim() == "0000"
+                                SuggestionChip(
+                                    onClick = {
+                                        tfv = TextFieldValue(text = "0000", selection = TextRange(0, 4))
+                                    },
+                                    label = { Text("0000 (ছুটির দিন)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                    colors = SuggestionChipDefaults.suggestionChipColors(
+                                        containerColor = if (isHolidaySelected) Color(0xFF3498DB) else Color(0xFFEBF5FB),
+                                        labelColor = if (isHolidaySelected) Color.White else Color(0xFF2980B9)
+                                    ),
+                                    border = BorderStroke(0.8.dp, Color(0xFF3498DB).copy(alpha = 0.5f)),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            val trimmedSelection = tfv.text.trim()
+                            if (trimmedSelection == "000" || trimmedSelection == "0000") {
+                                OutlinedTextField(
+                                    value = noteText,
+                                    onValueChange = { noteText = it },
+                                    label = {
+                                        Text(
+                                            if (trimmedSelection == "000") "অনুপস্থিত নোট (ঐচ্ছিক)"
+                                            else "ছুটির দিনের নোট (ঐচ্ছিক)"
+                                        )
+                                    },
+                                    placeholder = { Text("নোট") },
+                                    trailingIcon = {
+                                        if (noteText.isNotEmpty()) {
+                                            IconButton(onClick = { noteText = "" }) {
+                                                Icon(Icons.Default.Clear, contentDescription = "Clear note", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    },
+                                    maxLines = 2,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color(0xFF1A1A1A),
+                                        unfocusedTextColor = Color(0xFF1A1A1A),
+                                        focusedContainerColor = Color.White,
+                                        unfocusedContainerColor = Color.White,
+                                        cursorColor = Color(0xFF16A085),
+                                        focusedLabelColor = Color(0xFF16A085),
+                                        unfocusedLabelColor = Color(0xFF555555),
+                                        focusedBorderColor = Color(0xFF16A085),
+                                        unfocusedBorderColor = Color(0xFFBDBDBD),
+                                        focusedPlaceholderColor = Color(0xFF757575),
+                                        unfocusedPlaceholderColor = Color(0xFF757575)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("ot_entry_note_input"),
+                                    shape = RoundedCornerShape(8.dp)
                                 )
                             } else {
-                                Toast.makeText(context, "সঠিক মান দিন (-২৪ থেকে ২৪, অথবা 000/0000)", Toast.LENGTH_LONG).show()
+                                if (customizeNightBill) {
+                                    OutlinedTextField(
+                                        value = nightBillTfv,
+                                        onValueChange = { newTfv ->
+                                            val clean = newTfv.text.filter { it.isDigit() || it == '.' }
+                                            if (clean.count { it == '.' } <= 1 && clean.length <= 7) {
+                                                nightBillTfv = if (clean == newTfv.text) {
+                                                    newTfv
+                                                } else {
+                                                    newTfv.copy(text = clean, selection = TextRange(clean.length))
+                                                }
+                                            }
+                                        },
+                                        label = { Text("Night Bill (৳)") },
+                                        placeholder = { Text("যেমন: 100, 200") },
+                                        trailingIcon = {
+                                            if (nightBillTfv.text.isNotEmpty()) {
+                                                IconButton(onClick = { nightBillTfv = TextFieldValue("") }) {
+                                                    Icon(
+                                                        Icons.Default.Clear,
+                                                        contentDescription = "Clear night bill",
+                                                        tint = Color.Gray,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color(0xFF1A1A1A),
+                                            unfocusedTextColor = Color(0xFF1A1A1A),
+                                            focusedContainerColor = Color.White,
+                                            unfocusedContainerColor = Color.White,
+                                            cursorColor = Color(0xFF16A085),
+                                            focusedLabelColor = Color(0xFF16A085),
+                                            unfocusedLabelColor = Color(0xFF555555),
+                                            focusedBorderColor = Color(0xFF16A085),
+                                            unfocusedBorderColor = Color(0xFFBDBDBD),
+                                            focusedPlaceholderColor = Color(0xFF757575),
+                                            unfocusedPlaceholderColor = Color(0xFF757575)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ot_night_bill_input"),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                }
+
+                                if (customizeNastaBill) {
+                                    OutlinedTextField(
+                                        value = nastaBillTfv,
+                                        onValueChange = { newTfv ->
+                                            val clean = newTfv.text.filter { it.isDigit() || it == '.' }
+                                            if (clean.count { it == '.' } <= 1 && clean.length <= 7) {
+                                                nastaBillTfv = if (clean == newTfv.text) {
+                                                    newTfv
+                                                } else {
+                                                    newTfv.copy(text = clean, selection = TextRange(clean.length))
+                                                }
+                                            }
+                                        },
+                                        label = { Text("Nasta Bill (৳)") },
+                                        placeholder = { Text("যেমন: 50, 100") },
+                                        trailingIcon = {
+                                            if (nastaBillTfv.text.isNotEmpty()) {
+                                                IconButton(onClick = { nastaBillTfv = TextFieldValue("") }) {
+                                                    Icon(
+                                                        Icons.Default.Clear,
+                                                        contentDescription = "Clear nasta bill",
+                                                        tint = Color.Gray,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color(0xFF1A1A1A),
+                                            unfocusedTextColor = Color(0xFF1A1A1A),
+                                            focusedContainerColor = Color.White,
+                                            unfocusedContainerColor = Color.White,
+                                            cursorColor = Color(0xFF16A085),
+                                            focusedLabelColor = Color(0xFF16A085),
+                                            unfocusedLabelColor = Color(0xFF555555),
+                                            focusedBorderColor = Color(0xFF16A085),
+                                            unfocusedBorderColor = Color(0xFFBDBDBD),
+                                            focusedPlaceholderColor = Color(0xFF757575),
+                                            unfocusedPlaceholderColor = Color(0xFF757575)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ot_nasta_bill_input"),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                }
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A085)),
-                        shape = RoundedCornerShape(8.dp)
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+
+                    // Pinned Action Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("সংরক্ষণ", color = Color.White)
+                        TextButton(onClick = dismissWithKeyboard) {
+                            Text("বাতিল")
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Button(
+                            onClick = {
+                                keyboardController?.hide()
+                                val trimmed = tfv.text.trim()
+                                var isValid = false
+                                var finalHour = 0.0
+                                var finalHoliday = false
+                                var finalAbsent = false
+                                var shouldDelete = false
+
+                                if (trimmed == "000") {
+                                    finalAbsent = true
+                                    isValid = true
+                                } else if (trimmed == "0000") {
+                                    finalHoliday = true
+                                    isValid = true
+                                } else if (trimmed.isEmpty()) {
+                                    val enteredNight = nightBillTfv.text.trim().toDoubleOrNull()
+                                    val enteredNasta = nastaBillTfv.text.trim().toDoubleOrNull()
+                                    val hasNight = customizeNightBill && enteredNight != null && enteredNight > 0.0
+                                    val hasNasta = customizeNastaBill && enteredNasta != null && enteredNasta > 0.0
+                                    if (hasNight || hasNasta) {
+                                        finalHour = 0.0
+                                        isValid = true
+                                    } else {
+                                        shouldDelete = true
+                                        isValid = true
+                                    }
+                                } else {
+                                    val num = trimmed.toDoubleOrNull()
+                                    if (num != null && num in -24.0..24.0) {
+                                        if (num > 0.0 && num < 1.0) {
+                                            // invalid positive OT
+                                        } else {
+                                            finalHour = num
+                                            isValid = true
+                                        }
+                                    }
+                                }
+
+                                if (isValid) {
+                                    val finalNotes = if (finalAbsent || finalHoliday) noteText.trim() else ""
+                                    val finalNightBill = when {
+                                        finalAbsent || finalHoliday || shouldDelete -> 0.0
+                                        customizeNightBill -> {
+                                            nightBillTfv.text.trim().toDoubleOrNull()?.takeIf { it >= 0.0 } ?: 0.0
+                                        }
+                                        else -> entry.nightBill.coerceAtLeast(0.0)
+                                    }
+                                    val finalNastaBill = when {
+                                        finalAbsent || finalHoliday || shouldDelete -> 0.0
+                                        customizeNastaBill -> {
+                                            nastaBillTfv.text.trim().toDoubleOrNull()?.takeIf { it >= 0.0 } ?: 0.0
+                                        }
+                                        else -> entry.nastaBill.coerceAtLeast(0.0)
+                                    }
+                                    onSave(
+                                        entry.copy(
+                                            otHour = finalHour,
+                                            isHoliday = finalHoliday,
+                                            isAbsent = finalAbsent,
+                                            notes = finalNotes,
+                                            nightBill = finalNightBill,
+                                            nastaBill = finalNastaBill
+                                        ),
+                                        shouldDelete
+                                    )
+                                } else {
+                                    Toast.makeText(context, "সঠিক মান দিন (-২৪ থেকে ২৪, অথবা 000/0000)", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A085)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("সংরক্ষণ", color = Color.White)
+                        }
                     }
                 }
             }
@@ -3379,7 +3530,7 @@ fun DeveloperInfoDialog(onDismissRequest: () -> Unit) {
                         name = "WhatsApp",
                         bgGradient = Brush.verticalGradient(listOf(Color(0xFF25D366), Color(0xFF128C7E))),
                         icon = WhatsAppIcon,
-                        onClick = { openUrl(context, "https://wa.me/8801600181039") }
+                        onClick = { openUrl(context, "https://wa.me/8801600180139") }
                     )
                     SocialIconItem(
                         name = "Instagram",
@@ -3451,8 +3602,12 @@ fun formatHours(value: Double): String {
 @Composable
 fun AppSettingsDialog(
     currentDisplaySettings: DisplayFieldSettings,
+    currentOffDayOfWeek: Int = Calendar.FRIDAY,
+    currentCustomizeNightBill: Boolean = true,
+    currentCustomizeNastaBill: Boolean = false,
     onDismissRequest: () -> Unit,
-    onSave: (DisplayFieldSettings) -> Unit
+    onSave: (DisplayFieldSettings, Int, Boolean, Boolean) -> Unit,
+    onOpenUserGuide: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -3461,9 +3616,26 @@ fun AppSettingsDialog(
     var showOtSalary by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showOtSalary) }
     var showNightBill by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showNightBill) }
 
+    var selectedOffDay by remember(currentOffDayOfWeek) { mutableStateOf(currentOffDayOfWeek) }
+    var offDayDropdownExpanded by remember { mutableStateOf(false) }
+    var customizeNightBill by remember(currentCustomizeNightBill) { mutableStateOf(currentCustomizeNightBill) }
+    var customizeNastaBill by remember(currentCustomizeNastaBill) { mutableStateOf(currentCustomizeNastaBill) }
+
     var reminderEnabled by remember { mutableStateOf(com.example.util.ReminderHelper.isEnabled(context)) }
     var reminderHour by remember { mutableStateOf(com.example.util.ReminderHelper.getHour(context)) }
     var reminderMinute by remember { mutableStateOf(com.example.util.ReminderHelper.getMinute(context)) }
+
+    val weekDayOptions = remember {
+        listOf(
+            Calendar.FRIDAY to "শুক্রবার (Friday)",
+            Calendar.SATURDAY to "শনিবার (Saturday)",
+            Calendar.SUNDAY to "রবিবার (Sunday)",
+            Calendar.MONDAY to "সোমবার (Monday)",
+            Calendar.TUESDAY to "মঙ্গলবার (Tuesday)",
+            Calendar.WEDNESDAY to "বুধবার (Wednesday)",
+            Calendar.THURSDAY to "বৃহস্পতিবার (Thursday)"
+        )
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -3496,7 +3668,10 @@ fun AppSettingsDialog(
                             showBonus = currentDisplaySettings.showBonus,
                             showOtRate = currentDisplaySettings.showOtRate,
                             showSalary = currentDisplaySettings.showSalary
-                        )
+                        ),
+                        selectedOffDay,
+                        customizeNightBill,
+                        customizeNastaBill
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A085)),
@@ -3652,7 +3827,193 @@ fun AppSettingsDialog(
                     }
                 }
 
-                // Section 2: Field Visibility (Carry-forward per month)
+                // Section 2: Off Day & Customize Night Bill (Carry-forward per month)
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "সাপ্তাহিক ছুটি, নাইট ও নাস্তা বিল",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2C3E50)
+                        )
+                        Text(
+                            text = "এই মাসের সেটিংস বর্তমান ও পরবর্তী মাসগুলোতে প্রযোজ্য হবে (আগের মাস অপরিবর্তিত থাকবে):",
+                            fontSize = 11.sp,
+                            color = Color.Gray
+                        )
+
+                        HorizontalDivider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
+
+                        // Off Day dropdown selector (Friday to Thursday)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "সাপ্তাহিক ছুটির দিন (Off Day)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF2C3E50)
+                            )
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                val selectedLabel = weekDayOptions.firstOrNull { it.first == selectedOffDay }?.second
+                                    ?: "শুক্রবার (Friday)"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White)
+                                        .border(1.dp, Color(0xFFDDE3EA), RoundedCornerShape(8.dp))
+                                        .clickable { offDayDropdownExpanded = true }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("off_day_selector"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = selectedLabel,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF1A1A1A)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Select off day",
+                                        tint = Color(0xFF16A085)
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = offDayDropdownExpanded,
+                                    onDismissRequest = { offDayDropdownExpanded = false },
+                                    modifier = Modifier.background(Color.White)
+                                ) {
+                                    weekDayOptions.forEach { (dayConst, label) ->
+                                        val isChosen = dayConst == selectedOffDay
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isChosen) Color(0xFF16A085) else Color(0xFF2C3E50)
+                                                    )
+                                                    if (isChosen) {
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = Color(0xFF16A085),
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedOffDay = dayConst
+                                                offDayDropdownExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Customize Night Bill toggle
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White)
+                                .clickable { customizeNightBill = !customizeNightBill }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Customize Night bill",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF2C3E50)
+                                )
+                                Text(
+                                    text = "চালু থাকলে লিস্টে N/B কলাম যুক্ত হবে এবং শুধু ম্যানুয়াল নাইট বিল হিসাব হবে",
+                                    fontSize = 11.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                            Switch(
+                                checked = customizeNightBill,
+                                onCheckedChange = { customizeNightBill = it },
+                                modifier = Modifier.testTag("customize_night_bill_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF1ABC9C)
+                                )
+                            )
+                        }
+
+                        // Nasta bill toggle (default OFF)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White)
+                                .clickable { customizeNastaBill = !customizeNastaBill }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Nasta bill",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF2C3E50)
+                                )
+                                Text(
+                                    text = "চালু থাকলে লিস্টে Nasta কলাম, ওটি ডায়ালগে নাস্তা বিল ফিল্ড ও সেলারি রো দেখাবে",
+                                    fontSize = 11.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                            Switch(
+                                checked = customizeNastaBill,
+                                onCheckedChange = { customizeNastaBill = it },
+                                modifier = Modifier.testTag("customize_nasta_bill_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF1ABC9C)
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Section 3: Field Visibility (Carry-forward per month)
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
@@ -3708,6 +4069,60 @@ fun AppSettingsDialog(
                             isChecked = showNightBill,
                             badgeColor = Color(0xFFFFE0B2),
                             onCheckedChange = { showNightBill = it }
+                        )
+                    }
+                }
+
+                // Section 4: User and manual guide (Bottom option)
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2F1)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenUserGuide() }
+                        .testTag("open_user_manual_guide_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF16A085))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "User and manual guide",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "User and manual guide",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF065F46)
+                            )
+                            Text(
+                                text = "অ্যাপ ব্যবহারের নিয়ম ও বিস্তারিত গাইড পড়ুন",
+                                fontSize = 11.sp,
+                                color = Color(0xFF0F766E)
+                            )
+                        }
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open guide",
+                            tint = Color(0xFF065F46),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
