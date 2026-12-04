@@ -14,6 +14,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val action = intent?.action
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             if (ReminderHelper.isEnabled(context)) {
+                ReminderHelper.ensureNotificationChannel(context)
                 ReminderHelper.scheduleDailyReminder(
                     context,
                     ReminderHelper.getHour(context),

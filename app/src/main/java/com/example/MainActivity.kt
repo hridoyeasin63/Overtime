@@ -116,21 +116,22 @@ fun OvertimeApp(
     // Firebase auth setup
     val auth = remember {
         try {
-            val apps = com.google.firebase.FirebaseApp.getApps(context)
+            val appContext = context.applicationContext
+            val apps = com.google.firebase.FirebaseApp.getApps(appContext)
             if (apps.isNotEmpty()) {
                 val current = com.google.firebase.FirebaseApp.getInstance()
                 if (current.options.projectId != "master-63") {
                     current.delete()
                 }
             }
-            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+            if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
                 val options = com.google.firebase.FirebaseOptions.Builder()
                     .setApiKey("AIzaSyBrj7GIIcSWZE0LTaT_qKXGinU1LECaiHc")
                     .setApplicationId("1:130566504336:android:fc5204c48ff28b03587d15")
                     .setProjectId("master-63")
                     .setStorageBucket("master-63.firebasestorage.app")
                     .build()
-                com.google.firebase.FirebaseApp.initializeApp(context, options)
+                com.google.firebase.FirebaseApp.initializeApp(appContext, options)
             }
             com.google.firebase.auth.FirebaseAuth.getInstance()
         } catch (e: Exception) {
@@ -139,7 +140,7 @@ fun OvertimeApp(
     }
 
     val defaultWebClientId = "130566504336-0atgbvgvnc4o1og1tanifnl8ot2a1od5.apps.googleusercontent.com"
-    val sharedPref = remember { context.getSharedPreferences("google_auth_prefs", Context.MODE_PRIVATE) }
+    val sharedPref = remember { context.applicationContext.getSharedPreferences("google_auth_prefs", Context.MODE_PRIVATE) }
     var webClientId by remember {
         val saved = sharedPref.getString("web_client_id", null)
         val initialId = if (saved == null || saved.contains("989102272624")) {
@@ -3367,6 +3368,12 @@ fun DeveloperInfoDialog(onDismissRequest: () -> Unit) {
                         fontSize = 12.sp,
                         color = Color(0xFF1ABC9C),
                         fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        fontSize = 10.5.sp,
+                        color = Color(0xFF64748B),
+                        fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

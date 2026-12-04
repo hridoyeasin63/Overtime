@@ -42,10 +42,14 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create temporary debug keystore
+      - name: Restore consistent debug keystore
         run: |
+          if [ ! -f "./debug.keystore" ] && [ -f "./debug.keystore.base64" ]; then
+            echo "Restoring persistent debug keystore from debug.keystore.base64..."
+            base64 -d ./debug.keystore.base64 > ./debug.keystore
+          fi
           if [ ! -f "./debug.keystore" ]; then
-            echo "Generating temporary debug keystore..."
+            echo "Warning: debug.keystore.base64 missing; generating fallback debug keystore..."
             keytool -genkey -v \
               -keystore ./debug.keystore \
               -storepass android \
@@ -56,12 +60,13 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           else
-            echo "Debug keystore already exists."
+            echo "Persistent debug keystore is ready for consistent APK updates."
           fi
-          if [ ! -f "./debug.keystore" ]; then
-            echo "Error: Failed to create ./debug.keystore"
+          if [ ! -f "./debug.keystore" ] || [ ! -s "./debug.keystore" ]; then
+            echo "Error: Failed to prepare ./debug.keystore"
             exit 1
           fi
+          keytool -list -keystore ./debug.keystore -storepass android -alias androiddebugkey | head -n 10
 
       - name: Build the debug APK
         run: |
@@ -130,7 +135,7 @@ jobs:
           - **Run Attempt**: ${{ github.run_attempt }}
           - **Source Commit**: ${{ github.sha }}
           - **Target**: Testing and local verification
-          - **Note**: This APK is intended for testing and is not a Play Store production release. It is signed only with a temporary debug keystore.
+          - **Note**: This APK is signed with the repository's persistent debug keystore so it can install directly as an update over previous builds without losing data.
           EOF
           )
           

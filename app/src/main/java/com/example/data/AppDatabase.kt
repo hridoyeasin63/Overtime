@@ -16,7 +16,7 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN otRateFormula TEXT NOT NULL DEFAULT '(Salary - 2450) / 156'")
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isSalaryExplicitlySet INTEGER NOT NULL DEFAULT 0")
@@ -25,14 +25,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isBonusExplicitlySet INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE user_month_settings SET isBonusExplicitlySet = 1 WHERE bonus > 0.0")
             }
         }
 
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN showAbsentDeduction INTEGER NOT NULL DEFAULT 1")
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN showAdvance INTEGER NOT NULL DEFAULT 1")
@@ -42,7 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ot_entries ADD COLUMN nightBill REAL NOT NULL DEFAULT 0.0")
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN offDayOfWeek INTEGER NOT NULL DEFAULT 6")
@@ -52,13 +52,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_5_6 = object : Migration(5, 6) {
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("UPDATE user_month_settings SET customizeNightBill = 1 WHERE isCustomizeNightBillExplicitlySet = 0")
             }
         }
 
-        private val MIGRATION_6_7 = object : Migration(6, 7) {
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ot_entries ADD COLUMN nastaBill REAL NOT NULL DEFAULT 0.0")
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN customizeNastaBill INTEGER NOT NULL DEFAULT 0")
@@ -66,13 +66,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_7_8 = object : Migration(7, 8) {
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE user_month_settings ADD COLUMN isOtRateExplicitlySet INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE user_month_settings SET isOtRateExplicitlySet = 1 WHERE useAutomatedOtRate = 0 AND customOtRate > 0.0")
                 db.execSQL("UPDATE user_month_settings SET useAutomatedOtRate = 0")
             }
         }
+
+        internal val ALL_MIGRATIONS = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8
+        )
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -81,15 +91,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "ot_manager_db"
                 )
-                    .addMigrations(
-                        MIGRATION_1_2,
-                        MIGRATION_2_3,
-                        MIGRATION_3_4,
-                        MIGRATION_4_5,
-                        MIGRATION_5_6,
-                        MIGRATION_6_7,
-                        MIGRATION_7_8
-                    )
+                    .addMigrations(*ALL_MIGRATIONS)
                     .build()
                 INSTANCE = instance
                 instance
