@@ -2200,8 +2200,66 @@ fun EditOTEntryDialog(
                             shape = RoundedCornerShape(8.dp)
                         )
 
-                        // Quick absent & holiday buttons
+                        // Quick Overtime Response Hours + Absent & Holiday buttons
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "দ্রুত ওটি ঘন্টা (Quick Response)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0F766E)
+                            )
+
+                            val quickOtRows = listOf(
+                                listOf("0", "1", "2", "3", "4"),
+                                listOf("5", "6", "8", "10", "12")
+                            )
+                            val currentTrimmedOt = tfv.text.trim()
+                            val currentNumericOt = currentTrimmedOt.toDoubleOrNull()
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                quickOtRows.forEach { rowValues ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        rowValues.forEach { valueStr ->
+                                            val isSelected = currentTrimmedOt != "000" &&
+                                                currentTrimmedOt != "0000" &&
+                                                currentNumericOt != null &&
+                                                kotlin.math.abs(currentNumericOt - valueStr.toDouble()) < 0.0001 &&
+                                                java.lang.Double.compare(currentNumericOt, -0.0) != 0
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (isSelected) Color(0xFF16A085) else Color(0xFFF0FAF8),
+                                                border = BorderStroke(
+                                                    width = 1.dp,
+                                                    color = if (isSelected) Color(0xFF16A085) else Color(0xFF16A085).copy(alpha = 0.35f)
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(38.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        tfv = TextFieldValue(
+                                                            text = valueStr,
+                                                            selection = TextRange(valueStr.length)
+                                                        )
+                                                    }
+                                                    .testTag("ot_quick_chip_$valueStr")
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = "${valueStr}h",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSelected) Color.White else Color(0xFF0F766E)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
