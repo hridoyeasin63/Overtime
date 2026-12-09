@@ -413,14 +413,13 @@ fun OvertimeApp(
 
     // Settings prompt dialog wrapper
     when (activeEditDialog) {
-        "salary" -> {
-            EditValueDialog(
-                title = "Salary Edit",
-                prompt = "নতুন Salary পরিমাণ দিন",
-                initialValue = settings.salary,
+        "salary", "basic" -> {
+            EditSalaryAndBasicDialog(
+                initialSalary = settings.salary,
+                initialBasic = settings.basic,
                 onDismiss = { activeEditDialog = null },
-                onSave = { newValue ->
-                    viewModel.updateSalary(newValue)
+                onSave = { newSalary, newBasic ->
+                    viewModel.updateSalaryAndBasic(newSalary, newBasic)
                     activeEditDialog = null
                 }
             )
@@ -450,14 +449,29 @@ fun OvertimeApp(
             )
         }
         "ot_rate" -> {
-            EditValueDialog(
-                title = "OT Rate Edit",
-                prompt = "নতুন OT Rate পরিমাণ দিন",
-                initialValue = settings.customOtRate,
-                allowDecimals = true,
+            EditOtRateDialog(
+                settings = settings,
                 onDismiss = { activeEditDialog = null },
-                onSave = { newValue ->
-                    viewModel.updateCustomOtRate(newValue)
+                onSave = { useAutomated, customRate, formula ->
+                    viewModel.updateOtRateSettings(
+                        useAutomated = useAutomated,
+                        customRate = customRate,
+                        formula = formula
+                    )
+                    activeEditDialog = null
+                }
+            )
+        }
+        "absent_deduction" -> {
+            EditAbsentDeductionDialog(
+                settings = settings,
+                absentCount = calculations.absentCount,
+                onDismiss = { activeEditDialog = null },
+                onSave = { useAutomated, customPerDay ->
+                    viewModel.updateAbsentDeductionSettings(
+                        useAutomated = useAutomated,
+                        customPerDay = customPerDay
+                    )
                     activeEditDialog = null
                 }
             )
@@ -654,6 +668,7 @@ fun OvertimeApp(
             onEditBonus = { activeEditDialog = "bonus" },
             onEditAdvance = { activeEditDialog = "advance" },
             onEditOtRate = { activeEditDialog = "ot_rate" },
+            onEditAbsentDeduction = { activeEditDialog = "absent_deduction" },
             onToggleNightBill = { viewModel.toggleNightBill() },
             onToggleNastaBill = { viewModel.toggleNastaBill() },
             onToggleExcludeAdvance = { viewModel.toggleExcludeAdvance() }
@@ -1127,7 +1142,7 @@ fun DataTableSubsection(
                     Text("N/B", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nbWeight))
                 }
                 if (customizeNastaBill) {
-                    Text("Nasta", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nastaWeight))
+                    Text("Others", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nastaWeight))
                 }
             }
 
@@ -1418,6 +1433,7 @@ fun SalarySettingsWidget(
     onEditBonus: () -> Unit,
     onEditAdvance: () -> Unit,
     onEditOtRate: () -> Unit,
+    onEditAbsentDeduction: () -> Unit = {},
     onToggleNightBill: () -> Unit,
     onToggleNastaBill: () -> Unit = {},
     onToggleExcludeAdvance: () -> Unit
@@ -1440,17 +1456,16 @@ fun SalarySettingsWidget(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. Salary
+                // 1. Salary (single tap)
                 if (displayFieldSettings.showSalary) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFE3F2FD), shape = RoundedCornerShape(8.dp))
-                            .combinedClickable(
-                                onDoubleClick = onEditSalary,
-                                onClick = {}
-                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFE3F2FD))
+                            .clickable(onClick = onEditSalary)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("salary_row_salary")
                     ) {
                         SalaryWidgetRow(
                             label = "Salary",
@@ -1459,37 +1474,38 @@ fun SalarySettingsWidget(
                     }
                 }
 
-                // 2. OT Rate
+                // 2. OT Rate (single tap -> Auto/Custom + Editable Formula)
                 if (displayFieldSettings.showOtRate) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFF3E5F5), shape = RoundedCornerShape(8.dp))
-                            .combinedClickable(
-                                onDoubleClick = onEditOtRate,
-                                onClick = {}
-                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF3E5F5))
+                            .clickable(onClick = onEditOtRate)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("salary_row_ot_rate")
                     ) {
                         SalaryWidgetRow(
                             label = "OT Rate",
-                            value = String.format(Locale.US, "৳ %.2f", calculations.rate)
+                            value = String.format(Locale.US, "৳ %.2f", calculations.rate),
+                            indicatorText = if (settings.useAutomatedOtRate) "(Auto)" else "(Custom)",
+                            indicatorColor = if (settings.useAutomatedOtRate) Color(0xFF0F766E) else Color(0xFF7B1FA2),
+                            fontSizeIndicator = 10.sp
                         )
                     }
                 }
 
-                // 3. Attendance Bonus
+                // 3. Attendance Bonus (single tap)
                 if (displayFieldSettings.showBonus) {
                     val finalBonus = if (calculations.absentCount > 0) 0.0 else settings.bonus
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFE8F5E9), shape = RoundedCornerShape(8.dp))
-                            .combinedClickable(
-                                onDoubleClick = onEditBonus,
-                                onClick = {}
-                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFE8F5E9))
+                            .clickable(onClick = onEditBonus)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("salary_row_bonus")
                     ) {
                         SalaryWidgetRow(
                             label = "Attendance Bonus",
@@ -1498,9 +1514,14 @@ fun SalarySettingsWidget(
                     }
                 }
 
-                // 4. Absent Deduction (with count in brackets)
+                // 4. Absent Deduction (single tap -> Auto/Custom per-day switch + count in brackets)
                 if (displayFieldSettings.showAbsentDeduction) {
-                    val perDayDeductionText = if (settings.salary > 0) "(" + formatHours(calculations.perDayDeduction) + ")" else ""
+                    val modeTag = if (settings.useAutomatedAbsentDeduction) "Auto" else "Custom"
+                    val perDayDeductionText = if (calculations.perDayDeduction > 0.0) {
+                        "($modeTag: ${formatCompactAmount(calculations.perDayDeduction)})"
+                    } else {
+                        "($modeTag)"
+                    }
                     val absentDeductionFormattedValue = buildAnnotatedString {
                         append(String.format(Locale.US, "৳ %.0f", calculations.absentDeduction))
                         append(" ")
@@ -1511,11 +1532,14 @@ fun SalarySettingsWidget(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFFFEBEE), shape = RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFEBEE))
+                            .clickable(onClick = onEditAbsentDeduction)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("salary_row_absent_deduction")
                     ) {
                         SalaryWidgetRow(
-                            label = "Absent Deduction",
+                            label = "Absent",
                             value = absentDeductionFormattedValue,
                             indicatorText = perDayDeductionText,
                             indicatorColor = Color.Red,
@@ -1524,17 +1548,16 @@ fun SalarySettingsWidget(
                     }
                 }
 
-                // 5. Advance
+                // 5. Advance (single tap)
                 if (displayFieldSettings.showAdvance) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFFFFDE7), shape = RoundedCornerShape(8.dp))
-                            .combinedClickable(
-                                onDoubleClick = onEditAdvance,
-                                onClick = {}
-                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFFDE7))
+                            .clickable(onClick = onEditAdvance)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("salary_row_advance")
                     ) {
                         SalaryWidgetRow(
                             label = "Advance",
@@ -1558,8 +1581,8 @@ fun SalarySettingsWidget(
                     }
                 }
 
-                // 7. Night Bill
-                if (displayFieldSettings.showNightBill) {
+                // 7. Night Bill (shown when Customize Night bill is enabled in OT list)
+                if (settings.customizeNightBill) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1573,7 +1596,7 @@ fun SalarySettingsWidget(
                     }
                 }
 
-                // 8. Nasta Bill (shown when Nasta bill option is enabled in Settings)
+                // 8. Others Bill (shown when Others bill option is enabled in Settings)
                 if (settings.customizeNastaBill) {
                     Box(
                         modifier = Modifier
@@ -1583,7 +1606,7 @@ fun SalarySettingsWidget(
                             .testTag("salary_row_nasta_bill")
                     ) {
                         SalaryWidgetRow(
-                            label = "Nasta Bill",
+                            label = "Others Bill",
                             value = String.format(Locale.US, "৳ %.0f", calculations.nastaBill)
                         )
                     }
@@ -1803,13 +1826,13 @@ fun SalarySettingsWidget(
                                     if (isNastaActive) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
-                                            contentDescription = "Nasta bill included",
+                                            contentDescription = "Others bill included",
                                             tint = activePillContent,
                                             modifier = Modifier.size(10.dp)
                                         )
                                     }
                                     Text(
-                                        text = "nasta",
+                                        text = "others",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
                                         color = if (isNastaActive) activePillContent else inactivePillContent,
@@ -2012,6 +2035,510 @@ fun EditValueDialog(
             }
         }
     )
+}
+
+fun formatCompactAmount(value: Double): String {
+    return when {
+        value % 1.0 == 0.0 -> value.toInt().toString()
+        (value * 10.0) % 1.0 == 0.0 -> String.format(Locale.US, "%.1f", value)
+        else -> String.format(Locale.US, "%.2f", value)
+    }
+}
+
+@Composable
+fun EditSalaryAndBasicDialog(
+    initialSalary: Double,
+    initialBasic: Double,
+    onDismiss: () -> Unit,
+    onSave: (Double, Double) -> Unit
+) {
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val initSalaryStr = remember(initialSalary) {
+        if (initialSalary > 0.0) formatCompactAmount(initialSalary) else "0"
+    }
+    val initBasicStr = remember(initialBasic) {
+        if (initialBasic > 0.0) formatCompactAmount(initialBasic) else "0"
+    }
+    var salaryTfv by remember(initialSalary) {
+        mutableStateOf(TextFieldValue(text = initSalaryStr, selection = TextRange(0, initSalaryStr.length)))
+    }
+    var basicTfv by remember(initialBasic) {
+        mutableStateOf(TextFieldValue(text = initBasicStr, selection = TextRange(0, initBasicStr.length)))
+    }
+    val dismissWithKeyboard = {
+        keyboardController?.hide()
+        onDismiss()
+    }
+    val previewBasic = (basicTfv.text.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    AlertDialog(
+        onDismissRequest = dismissWithKeyboard,
+        title = { Text("Salary ও Basic Edit", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "মূল বেতন (Salary) এবং Basic আলাদাভাবে লিখুন। পরবর্তী মাসগুলোতে স্বয়ংক্রিয়ভাবে অটো-ফিল হবে।",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+                OutlinedTextField(
+                    value = salaryTfv,
+                    onValueChange = { newTfv ->
+                        val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
+                        if (cleanText.count { it == '.' } <= 1 && cleanText.length <= 9) {
+                            salaryTfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
+                        }
+                    },
+                    label = { Text("Salary (৳)") },
+                    trailingIcon = {
+                        if (salaryTfv.text.isNotEmpty()) {
+                            IconButton(onClick = { salaryTfv = TextFieldValue("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear Salary", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("salary_input")
+                )
+                OutlinedTextField(
+                    value = basicTfv,
+                    onValueChange = { newTfv ->
+                        val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
+                        if (cleanText.count { it == '.' } <= 1 && cleanText.length <= 9) {
+                            basicTfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
+                        }
+                    },
+                    label = { Text("Basic (৳)") },
+                    trailingIcon = {
+                        if (basicTfv.text.isNotEmpty()) {
+                            IconButton(onClick = { basicTfv = TextFieldValue("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear Basic", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("basic_input")
+                )
+                if (previewBasic > 0.0) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFE0F2F1),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "Auto OT Rate (Basic/104): ৳ %.2f", previewBasic / 104.0),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0F766E)
+                            )
+                            Text(
+                                text = String.format(Locale.US, "Auto Absent/day (Basic/30): ৳ %.2f", previewBasic / 30.0),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0F766E)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    keyboardController?.hide()
+                    val sal = (salaryTfv.text.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    val bas = (basicTfv.text.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    onSave(sal, bas)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E)),
+                modifier = Modifier.testTag("salary_basic_save_button")
+            ) {
+                Text("OK", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismissWithKeyboard) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun EditOtRateDialog(
+    settings: UserMonthSettings,
+    onDismiss: () -> Unit,
+    onSave: (useAutomated: Boolean, customRate: Double, formula: String) -> Unit
+) {
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var useAuto by remember(settings.useAutomatedOtRate) { mutableStateOf(settings.useAutomatedOtRate) }
+    var formulaText by remember(settings.otRateFormula) {
+        mutableStateOf(settings.otRateFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA })
+    }
+    val initCustomStr = remember(settings.customOtRate) {
+        if (settings.customOtRate > 0.0) formatCompactAmount(settings.customOtRate) else "0"
+    }
+    var customRateTfv by remember(initCustomStr) {
+        mutableStateOf(TextFieldValue(text = initCustomStr, selection = TextRange(0, initCustomStr.length)))
+    }
+    val evalResult = remember(formulaText, settings.salary, settings.basic) {
+        com.example.util.FormulaEvaluator.evaluateWithStatus(
+            formula = formulaText,
+            salary = settings.salary,
+            basic = settings.basic
+        )
+    }
+    val dismissWithKeyboard = {
+        keyboardController?.hide()
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = dismissWithKeyboard,
+        title = { Text("OT Rate Settings", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ModeSwitchPill(
+                        label = "Auto",
+                        selected = useAuto,
+                        onClick = { useAuto = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ot_rate_mode_auto")
+                    )
+                    ModeSwitchPill(
+                        label = "Custom",
+                        selected = !useAuto,
+                        onClick = { useAuto = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ot_rate_mode_custom")
+                    )
+                }
+
+                if (useAuto) {
+                    Text(
+                        text = "স্বয়ংক্রিয় সূত্র লিখুন বা এডিট করুন (যেমন: Basic / 104 বা (Salary - 2450) / 156):",
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF475569)
+                    )
+                    OutlinedTextField(
+                        value = formulaText,
+                        onValueChange = { formulaText = it },
+                        label = { Text("OT Rate সূত্র (Formula)") },
+                        placeholder = { Text(UserMonthSettings.DEFAULT_OT_RATE_FORMULA) },
+                        singleLine = true,
+                        isError = !evalResult.isValid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ot_rate_formula_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Basic: ৳ ${formatCompactAmount(settings.basic)} | Salary: ৳ ${formatCompactAmount(settings.salary)}",
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF64748B)
+                        )
+                        if (formulaText.trim() != UserMonthSettings.DEFAULT_OT_RATE_FORMULA) {
+                            Text(
+                                text = "ডিফল্ট Basic/104",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF16A085),
+                                modifier = Modifier
+                                    .clickable { formulaText = UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (evalResult.isValid) Color(0xFFE0F2F1) else Color(0xFFFFEBEE),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (evalResult.isValid) {
+                                String.format(Locale.US, "হিসাবকৃত OT Rate: ৳ %.2f / ঘন্টা", evalResult.rate)
+                            } else {
+                                evalResult.errorMessage ?: "সঠিক সূত্র দিন"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (evalResult.isValid) Color(0xFF065F46) else Color(0xFFC0392B),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "ম্যানুয়াল OT Rate (৳ / ঘন্টা) লিখুন:",
+                        fontSize = 12.sp,
+                        color = Color(0xFF475569)
+                    )
+                    OutlinedTextField(
+                        value = customRateTfv,
+                        onValueChange = { newTfv ->
+                            val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
+                            if (cleanText.count { it == '.' } <= 1 && cleanText.length <= 8) {
+                                customRateTfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
+                            }
+                        },
+                        label = { Text("Custom OT Rate (৳)") },
+                        trailingIcon = {
+                            if (customRateTfv.text.isNotEmpty()) {
+                                IconButton(onClick = { customRateTfv = TextFieldValue("") }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ot_rate_custom_input")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (useAuto && !evalResult.isValid) {
+                        return@Button
+                    }
+                    keyboardController?.hide()
+                    val customVal = (customRateTfv.text.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    val cleanFormula = formulaText.trim().ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+                    onSave(useAuto, customVal, cleanFormula)
+                },
+                enabled = !useAuto || evalResult.isValid,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E)),
+                modifier = Modifier.testTag("ot_rate_save_button")
+            ) {
+                Text("OK", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismissWithKeyboard) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun EditAbsentDeductionDialog(
+    settings: UserMonthSettings,
+    absentCount: Int,
+    onDismiss: () -> Unit,
+    onSave: (useAutomated: Boolean, customPerDay: Double) -> Unit
+) {
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var useAuto by remember(settings.useAutomatedAbsentDeduction) {
+        mutableStateOf(settings.useAutomatedAbsentDeduction)
+    }
+    val initCustomStr = remember(settings.customPerDayDeduction) {
+        if (settings.customPerDayDeduction > 0.0) formatCompactAmount(settings.customPerDayDeduction) else "0"
+    }
+    var customPerDayTfv by remember(initCustomStr) {
+        mutableStateOf(TextFieldValue(text = initCustomStr, selection = TextRange(0, initCustomStr.length)))
+    }
+    val autoPerDay = remember(settings.basic) {
+        if (settings.basic > 0.0) {
+            try {
+                String.format(Locale.US, "%.2f", settings.basic / 30.0).toDouble()
+            } catch (e: Exception) {
+                settings.basic / 30.0
+            }
+        } else 0.0
+    }
+    val customPerDayVal = (customPerDayTfv.text.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+    val effectivePerDay = if (useAuto) autoPerDay else customPerDayVal
+    val dismissWithKeyboard = {
+        keyboardController?.hide()
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = dismissWithKeyboard,
+        title = { Text("Absent (Per Day)", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ModeSwitchPill(
+                        label = "Auto (Basic/30)",
+                        selected = useAuto,
+                        onClick = { useAuto = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("absent_mode_auto")
+                    )
+                    ModeSwitchPill(
+                        label = "Custom",
+                        selected = !useAuto,
+                        onClick = { useAuto = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("absent_mode_custom")
+                    )
+                }
+
+                if (useAuto) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFE0F2F1),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "স্বয়ংক্রিয় সূত্র: Basic / 30",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF065F46)
+                            )
+                            Text(
+                                text = "বর্তমান Basic: ৳ ${formatCompactAmount(settings.basic)}",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF0F766E)
+                            )
+                            Text(
+                                text = String.format(Locale.US, "প্রতিদিনের কর্তন: ৳ %.2f", autoPerDay),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF065F46)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "প্রতিদিনের অনুপস্থিত কর্তন (Per Day ৳) লিখুন:",
+                        fontSize = 12.sp,
+                        color = Color(0xFF475569)
+                    )
+                    OutlinedTextField(
+                        value = customPerDayTfv,
+                        onValueChange = { newTfv ->
+                            val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
+                            if (cleanText.count { it == '.' } <= 1 && cleanText.length <= 8) {
+                                customPerDayTfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
+                            }
+                        },
+                        label = { Text("Per Day Deduction (৳)") },
+                        trailingIcon = {
+                            if (customPerDayTfv.text.isNotEmpty()) {
+                                IconButton(onClick = { customPerDayTfv = TextFieldValue("") }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("absent_custom_per_day_input")
+                    )
+                }
+
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "মোট কর্তন (%d দিন): ৳ %.0f",
+                        absentCount,
+                        effectivePerDay * absentCount
+                    ),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFC0392B)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    keyboardController?.hide()
+                    onSave(useAuto, customPerDayVal)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E)),
+                modifier = Modifier.testTag("absent_save_button")
+            ) {
+                Text("OK", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismissWithKeyboard) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ModeSwitchPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) Color(0xFF16A085) else Color(0xFFF1F5F9),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) Color(0xFF16A085) else Color(0xFFCBD5E1)
+        ),
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) Color.White else Color(0xFF334155),
+                maxLines = 1
+            )
+        }
+    }
 }
 
 // Native dialog editor for detailed day edit
@@ -2389,14 +2916,14 @@ fun EditOTEntryDialog(
                                                 }
                                             }
                                         },
-                                        label = { Text("Nasta Bill (৳)") },
+                                        label = { Text("Others Bill (৳)") },
                                         placeholder = { Text("যেমন: 50, 100") },
                                         trailingIcon = {
                                             if (nastaBillTfv.text.isNotEmpty()) {
                                                 IconButton(onClick = { nastaBillTfv = TextFieldValue("") }) {
                                                     Icon(
                                                         Icons.Default.Clear,
-                                                        contentDescription = "Clear nasta bill",
+                                                        contentDescription = "Clear others bill",
                                                         tint = Color.Gray,
                                                         modifier = Modifier.size(18.dp)
                                                     )
@@ -3672,7 +4199,6 @@ fun AppSettingsDialog(
     var showAbsentDeduction by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showAbsentDeduction) }
     var showAdvance by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showAdvance) }
     var showOtSalary by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showOtSalary) }
-    var showNightBill by remember(currentDisplaySettings) { mutableStateOf(currentDisplaySettings.showNightBill) }
 
     var selectedOffDay by remember(currentOffDayOfWeek) { mutableStateOf(currentOffDayOfWeek) }
     var offDayDropdownExpanded by remember { mutableStateOf(false) }
@@ -3722,7 +4248,7 @@ fun AppSettingsDialog(
                             showAbsentDeduction = showAbsentDeduction,
                             showAdvance = showAdvance,
                             showOtSalary = showOtSalary,
-                            showNightBill = showNightBill,
+                            showNightBill = customizeNightBill,
                             showBonus = currentDisplaySettings.showBonus,
                             showOtRate = currentDisplaySettings.showOtRate,
                             showSalary = currentDisplaySettings.showSalary
@@ -4013,7 +4539,7 @@ fun AppSettingsDialog(
                                     color = Color(0xFF2C3E50)
                                 )
                                 Text(
-                                    text = "চালু থাকলে লিস্টে N/B কলাম যুক্ত হবে এবং শুধু ম্যানুয়াল নাইট বিল হিসাব হবে",
+                                    text = "চালু থাকলে লিস্টে N/B কলাম, ওটি ডায়ালগে নাইট বিল ফিল্ড ও সেলারি রো দেখাবে",
                                     fontSize = 11.sp,
                                     color = Color.Gray
                                 )
@@ -4029,7 +4555,7 @@ fun AppSettingsDialog(
                             )
                         }
 
-                        // Nasta bill toggle (default OFF)
+                        // Others bill toggle (default OFF)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -4047,13 +4573,13 @@ fun AppSettingsDialog(
                                     .padding(end = 8.dp)
                             ) {
                                 Text(
-                                    text = "Nasta bill",
+                                    text = "Others bill",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF2C3E50)
                                 )
                                 Text(
-                                    text = "চালু থাকলে লিস্টে Nasta কলাম, ওটি ডায়ালগে নাস্তা বিল ফিল্ড ও সেলারি রো দেখাবে",
+                                    text = "চালু থাকলে লিস্টে Others কলাম, ওটি ডায়ালগে আদার্স বিল ফিল্ড ও সেলারি রো দেখাবে",
                                     fontSize = 11.sp,
                                     color = Color.Gray
                                 )
@@ -4099,7 +4625,7 @@ fun AppSettingsDialog(
 
                         // 1. Absent Deduction
                         FieldVisibilityToggleRow(
-                            label = "Absent Deduction",
+                            label = "Absent",
                             isChecked = showAbsentDeduction,
                             badgeColor = Color(0xFFFFCDD2),
                             onCheckedChange = { showAbsentDeduction = it }
@@ -4119,14 +4645,6 @@ fun AppSettingsDialog(
                             isChecked = showOtSalary,
                             badgeColor = Color(0xFFB2DFDB),
                             onCheckedChange = { showOtSalary = it }
-                        )
-
-                        // 4. Night Bill
-                        FieldVisibilityToggleRow(
-                            label = "Night Bill",
-                            isChecked = showNightBill,
-                            badgeColor = Color(0xFFFFE0B2),
-                            onCheckedChange = { showNightBill = it }
                         )
                     }
                 }

@@ -14,18 +14,24 @@ import java.util.Calendar
 class SalaryAndFormulaCarryForwardTest {
 
     @Test
-    fun `default formula evaluates accurately and clamps negative to zero`() {
-        val rate = FormulaEvaluator.evaluateOtRate("(Salary - 2450) / 156", 15000.0)
-        assertEquals(80.45, rate, 0.001)
+    fun `default formula evaluates accurately with Basic and clamps negative to zero`() {
+        val rate = FormulaEvaluator.evaluateOtRate("Basic / 104", salary = 15000.0, basic = 10400.0)
+        assertEquals(100.0, rate, 0.001)
 
-        val zeroRate = FormulaEvaluator.evaluateOtRate("(Salary - 2450) / 156", 0.0)
+        val zeroRate = FormulaEvaluator.evaluateOtRate("Basic / 104", salary = 15000.0, basic = 0.0)
         assertEquals(0.0, zeroRate, 0.001)
+
+        val legacyRate = FormulaEvaluator.evaluateOtRate("(Salary - 2450) / 156", 15000.0)
+        assertEquals(80.45, legacyRate, 0.001)
     }
 
     @Test
-    fun `custom formulas with Bengali digits and operators evaluate accurately`() {
+    fun `custom formulas with Bengali digits, Basic, and operators evaluate accurately`() {
         val custom = FormulaEvaluator.evaluateOtRate("(Salary - ২৫০০) ÷ ১০৪", 12900.0)
         assertEquals(100.0, custom, 0.001)
+
+        val basicBengali = FormulaEvaluator.evaluateOtRate("বেসিক ÷ ১০৪", salary = 15000.0, basic = 9360.0)
+        assertEquals(90.0, basicBengali, 0.001)
 
         val simple = FormulaEvaluator.evaluateOtRate("salary / 208 * 2", 20800.0)
         assertEquals(200.0, simple, 0.001)
@@ -33,11 +39,12 @@ class SalaryAndFormulaCarryForwardTest {
 
     @Test
     fun `invalid formulas fail validation safely`() {
-        assertFalse(FormulaEvaluator.evaluateWithStatus("", 15000.0).isValid)
-        assertFalse(FormulaEvaluator.evaluateWithStatus("(Salary - 2450", 15000.0).isValid)
-        assertFalse(FormulaEvaluator.evaluateWithStatus("Salary + ", 15000.0).isValid)
-        assertFalse(FormulaEvaluator.evaluateWithStatus("UnknownVar / 100", 15000.0).isValid)
-        assertTrue(FormulaEvaluator.evaluateWithStatus("(Salary - 2450) / 156", 15000.0).isValid)
+        assertFalse(FormulaEvaluator.evaluateWithStatus("", 15000.0, 10000.0).isValid)
+        assertFalse(FormulaEvaluator.evaluateWithStatus("(Salary - 2450", 15000.0, 10000.0).isValid)
+        assertFalse(FormulaEvaluator.evaluateWithStatus("Basic + ", 15000.0, 10000.0).isValid)
+        assertFalse(FormulaEvaluator.evaluateWithStatus("UnknownVar / 100", 15000.0, 10000.0).isValid)
+        assertTrue(FormulaEvaluator.evaluateWithStatus("Basic / 104", 15000.0, 10400.0).isValid)
+        assertTrue(FormulaEvaluator.evaluateWithStatus("(Salary - 2450) / 156", 15000.0, 10400.0).isValid)
     }
 
     @Test
@@ -384,51 +391,145 @@ class SalaryAndFormulaCarryForwardTest {
     }
 
     @Test
-    fun `ot rate carries forward across months and calculates directly without auto formula`() {
+    fun `ot rate carries forward across months and supports switching between Auto and Custom`() {
         val user = "user1"
         val oct = UserMonthSettings(
             userId = user,
             monthKey = "2026-10",
             salary = 15000.0,
+            basic = 10400.0,
+            useAutomatedOtRate = false,
             customOtRate = 95.5,
+            isSalaryExplicitlySet = true,
+            isBasicExplicitlySet = true,
+            isOtRateModeExplicitlySet = true,
             isOtRateExplicitlySet = true
         )
         val initialList = listOf(oct)
 
-        // Prior month remains 0.0; subsequent months auto-fill 95.5
-        assertEquals(0.0, MainViewModel.resolveSettingsForMonth(user, "2026-9", initialList).customOtRate, 0.001)
-        assertEquals(95.5, MainViewModel.resolveSettingsForMonth(user, "2026-11", initialList).customOtRate, 0.001)
-        assertEquals(95.5, MainViewModel.resolveSettingsForMonth(user, "2027-1", initialList).customOtRate, 0.001)
+        // Prior month defaults to Auto (true) and customOtRate 0.0; subsequent months auto-fill Custom 95.5
+        val septResolved = MainViewModel.resolveSettingsForMonth(user, "2026-9", initialList)
+        assertTrue(septResolved.useAutomatedOtRate)
+        assertEquals(0.0, septResolved.customOtRate, 0.001)
 
-        // Override in Dec to 110.0 -> Oct & Nov keep 95.5; Dec & Jan become 110.0
-        val decOverride = UserMonthSettings(
+        val novResolved = MainViewModel.resolveSettingsForMonth(user, "2026-11", initialList)
+        assertFalse(novResolved.useAutomatedOtRate)
+        assertEquals(95.5, novResolved.customOtRate, 0.001)
+        assertEquals(10400.0, novResolved.basic, 0.001)
+
+        // Switch back to Auto in Dec with custom editable formula -> Oct & Nov stay Custom 95.5; Dec & Jan become Auto
+        val decAutoOverride = UserMonthSettings(
             userId = user,
             monthKey = "2026-12",
-            customOtRate = 110.0,
-            isOtRateExplicitlySet = true
+            useAutomatedOtRate = true,
+            isOtRateModeExplicitlySet = true,
+            otRateFormula = "Basic / 104 + 10",
+            isFormulaExplicitlySet = true
         )
-        val updatedList = listOf(oct, decOverride)
-        assertEquals(95.5, MainViewModel.resolveSettingsForMonth(user, "2026-10", updatedList).customOtRate, 0.001)
-        assertEquals(95.5, MainViewModel.resolveSettingsForMonth(user, "2026-11", updatedList).customOtRate, 0.001)
-        assertEquals(110.0, MainViewModel.resolveSettingsForMonth(user, "2026-12", updatedList).customOtRate, 0.001)
-        assertEquals(110.0, MainViewModel.resolveSettingsForMonth(user, "2027-2", updatedList).customOtRate, 0.001)
+        val updatedList = listOf(oct, decAutoOverride)
+        assertFalse(MainViewModel.resolveSettingsForMonth(user, "2026-11", updatedList).useAutomatedOtRate)
+        val decResolved = MainViewModel.resolveSettingsForMonth(user, "2026-12", updatedList)
+        val janResolved = MainViewModel.resolveSettingsForMonth(user, "2027-1", updatedList)
+        assertTrue(decResolved.useAutomatedOtRate)
+        assertEquals("Basic / 104 + 10", decResolved.otRateFormula)
+        assertTrue(janResolved.useAutomatedOtRate)
+        assertEquals("Basic / 104 + 10", janResolved.otRateFormula)
 
-        // Even if legacy flag useAutomatedOtRate = true and salary = 15000, calculation uses direct customOtRate
+        // Verify calculation in Custom mode (95.5) vs Auto mode (Basic / 104 = 100.0)
         val days = DateUtils.getDaysInMonth(2026, 10)
         val entries = listOf(
             OTEntry(userId = user, dateString = "2026-10-05", otHour = 5.0)
         )
-        val calc = MainViewModel.calculateMonthMetrics(
+        val customCalc = MainViewModel.calculateMonthMetrics(
             daysInMonth = days,
             entries = entries,
-            settings = oct.copy(useAutomatedOtRate = true),
+            settings = oct,
             includeNightBill = true,
             excludeAdvance = false,
             todayString = "2026-10-31"
         )
-        assertEquals(95.5, calc.rate, 0.001)
-        assertEquals(kotlin.math.round(2.0 * 95.5), calc.gotSalary, 0.001)
-        assertEquals(kotlin.math.round(3.0 * 95.5), calc.eotSalary, 0.001)
-        assertEquals(kotlin.math.round(5.0 * 95.5), calc.otSalary, 0.001)
+        assertEquals(95.5, customCalc.rate, 0.001)
+        assertEquals(kotlin.math.round(2.0 * 95.5), customCalc.gotSalary, 0.001)
+        assertEquals(kotlin.math.round(3.0 * 95.5), customCalc.eotSalary, 0.001)
+        assertEquals(kotlin.math.round(5.0 * 95.5), customCalc.otSalary, 0.001)
+
+        val autoCalc = MainViewModel.calculateMonthMetrics(
+            daysInMonth = days,
+            entries = entries,
+            settings = oct.copy(useAutomatedOtRate = true, otRateFormula = "Basic / 104"),
+            includeNightBill = true,
+            excludeAdvance = false,
+            todayString = "2026-10-31"
+        )
+        assertEquals(100.0, autoCalc.rate, 0.001)
+        assertEquals(200.0, autoCalc.gotSalary, 0.001)
+        assertEquals(300.0, autoCalc.eotSalary, 0.001)
+        assertEquals(500.0, autoCalc.otSalary, 0.001)
+    }
+
+    @Test
+    fun `basic carries forward independently and absent deduction switches between Auto Basic div 30 and Custom`() {
+        val user = "user1"
+        val oct = UserMonthSettings(
+            userId = user,
+            monthKey = "2026-10",
+            salary = 16000.0,
+            basic = 9000.0,
+            isSalaryExplicitlySet = true,
+            isBasicExplicitlySet = true,
+            useAutomatedAbsentDeduction = true,
+            isAbsentDeductionExplicitlySet = true
+        )
+        val decCustomAbsent = UserMonthSettings(
+            userId = user,
+            monthKey = "2026-12",
+            useAutomatedAbsentDeduction = false,
+            customPerDayDeduction = 450.0,
+            isAbsentDeductionExplicitlySet = true
+        )
+        val list = listOf(oct, decCustomAbsent)
+
+        // Nov inherits Basic=9000 and Auto Absent Deduction
+        val nov = MainViewModel.resolveSettingsForMonth(user, "2026-11", list)
+        assertEquals(9000.0, nov.basic, 0.001)
+        assertTrue(nov.useAutomatedAbsentDeduction)
+
+        // Jan inherits Custom Absent Deduction (450/day) and Basic=9000
+        val jan = MainViewModel.resolveSettingsForMonth(user, "2027-1", list)
+        assertEquals(9000.0, jan.basic, 0.001)
+        assertFalse(jan.useAutomatedAbsentDeduction)
+        assertEquals(450.0, jan.customPerDayDeduction, 0.001)
+
+        val days = DateUtils.getDaysInMonth(2026, 10)
+        val entriesWith2Absents = listOf(
+            OTEntry(userId = user, dateString = "2026-10-05", otHour = 0.0, isAbsent = true),
+            OTEntry(userId = user, dateString = "2026-10-06", otHour = 0.0, isAbsent = true)
+        )
+
+        // Auto Absent Deduction = Basic / 30 = 9000 / 30 = 300/day -> 600 total for 2 absents
+        val autoAbsentCalc = MainViewModel.calculateMonthMetrics(
+            daysInMonth = days,
+            entries = entriesWith2Absents,
+            settings = oct,
+            includeNightBill = true,
+            excludeAdvance = false,
+            todayString = "2026-10-31"
+        )
+        assertEquals(2, autoAbsentCalc.absentCount)
+        assertEquals(300.0, autoAbsentCalc.perDayDeduction, 0.001)
+        assertEquals(600.0, autoAbsentCalc.absentDeduction, 0.001)
+
+        // Custom Absent Deduction = 450/day -> 900 total for 2 absents
+        val customAbsentCalc = MainViewModel.calculateMonthMetrics(
+            daysInMonth = days,
+            entries = entriesWith2Absents,
+            settings = oct.copy(useAutomatedAbsentDeduction = false, customPerDayDeduction = 450.0),
+            includeNightBill = true,
+            excludeAdvance = false,
+            todayString = "2026-10-31"
+        )
+        assertEquals(2, customAbsentCalc.absentCount)
+        assertEquals(450.0, customAbsentCalc.perDayDeduction, 0.001)
+        assertEquals(900.0, customAbsentCalc.absentDeduction, 0.001)
     }
 }

@@ -211,10 +211,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
             val cleanFormula = formula.trim().ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
-            val markFormulaExplicit = cur.isFormulaExplicitlySet || cleanFormula != cur.otRateFormula
+            val markFormulaExplicit = cur.isFormulaExplicitlySet ||
+                (useAutomated && cleanFormula != cur.otRateFormula)
+            val markCustomRateExplicit = cur.isOtRateExplicitlySet || !useAutomated
             val updated = cur.copy(
                 useAutomatedOtRate = useAutomated,
-                customOtRate = customRate,
+                isOtRateModeExplicitlySet = true,
+                customOtRate = if (!useAutomated) customRate.coerceAtLeast(0.0) else cur.customOtRate,
+                isOtRateExplicitlySet = markCustomRateExplicit,
                 otRateFormula = cleanFormula,
                 isFormulaExplicitlySet = markFormulaExplicit
             )
@@ -228,7 +232,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val user = activeUser.value
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
-            val updated = cur.copy(useAutomatedOtRate = enabled)
+            val updated = cur.copy(
+                useAutomatedOtRate = enabled,
+                isOtRateModeExplicitlySet = true
+            )
             repository.insertSettings(updated)
             com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
@@ -241,7 +248,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cur = getResolvedCurrentSettings(user, mKey)
             val updated = cur.copy(
                 useAutomatedOtRate = false,
-                customOtRate = newRate,
+                isOtRateModeExplicitlySet = true,
+                customOtRate = newRate.coerceAtLeast(0.0),
                 isOtRateExplicitlySet = true
             )
             repository.insertSettings(updated)
@@ -254,7 +262,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val user = activeUser.value
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
-            val updated = cur.copy(salary = newSalary, isSalaryExplicitlySet = true)
+            val updated = cur.copy(salary = newSalary.coerceAtLeast(0.0), isSalaryExplicitlySet = true)
+            repository.insertSettings(updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
+        }
+    }
+
+    fun updateBasic(newBasic: Double) {
+        viewModelScope.launch {
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val updated = cur.copy(basic = newBasic.coerceAtLeast(0.0), isBasicExplicitlySet = true)
+            repository.insertSettings(updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
+        }
+    }
+
+    fun updateSalaryAndBasic(newSalary: Double, newBasic: Double) {
+        viewModelScope.launch {
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val updated = cur.copy(
+                salary = newSalary.coerceAtLeast(0.0),
+                isSalaryExplicitlySet = true,
+                basic = newBasic.coerceAtLeast(0.0),
+                isBasicExplicitlySet = true
+            )
+            repository.insertSettings(updated)
+            com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
+        }
+    }
+
+    fun updateAbsentDeductionSettings(
+        useAutomated: Boolean,
+        customPerDay: Double
+    ) {
+        viewModelScope.launch {
+            val user = activeUser.value
+            val mKey = monthKey.value
+            val cur = getResolvedCurrentSettings(user, mKey)
+            val updated = cur.copy(
+                useAutomatedAbsentDeduction = useAutomated,
+                customPerDayDeduction = if (!useAutomated) customPerDay.coerceAtLeast(0.0) else cur.customPerDayDeduction,
+                isAbsentDeductionExplicitlySet = true
+            )
             repository.insertSettings(updated)
             com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
@@ -265,7 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val user = activeUser.value
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
-            val updated = cur.copy(bonus = newBonus, isBonusExplicitlySet = true)
+            val updated = cur.copy(bonus = newBonus.coerceAtLeast(0.0), isBonusExplicitlySet = true)
             repository.insertSettings(updated)
             com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
@@ -276,7 +329,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val user = activeUser.value
             val mKey = monthKey.value
             val cur = getResolvedCurrentSettings(user, mKey)
-            val updated = cur.copy(advance = newAdvance)
+            val updated = cur.copy(advance = newAdvance.coerceAtLeast(0.0))
             repository.insertSettings(updated)
             com.example.util.FirebaseSyncHelper.uploadSettings(user, updated)
         }
@@ -413,7 +466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val allEntries = db.otEntryDao().getAllEntriesList()
             val allSettings = db.userMonthSettingsDao().getAllSettingsList()
-            val backup = DatabaseBackup(version = 8, entries = allEntries, settings = allSettings)
+            val backup = DatabaseBackup(version = 9, entries = allEntries, settings = allSettings)
             val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
             val adapter = moshi.adapter(DatabaseBackup::class.java)
             adapter.toJson(backup)
@@ -438,7 +491,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (backup.settings.isNotEmpty()) {
                 val normalizedSettings = backup.settings.map { setting ->
-                    val formula = setting.otRateFormula.ifBlank { UserMonthSettings.DEFAULT_OT_RATE_FORMULA }
+                    val rawFormula = setting.otRateFormula.trim()
+                    val formula = when {
+                        rawFormula.isBlank() -> UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                        backup.version < 9 &&
+                            !setting.isFormulaExplicitlySet &&
+                            rawFormula == UserMonthSettings.LEGACY_DEFAULT_OT_RATE_FORMULA -> UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                        else -> rawFormula
+                    }
                     val validOffDay = setting.offDayOfWeek.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY } ?: Calendar.FRIDAY
                     val hasDisplayDiff = !setting.showAbsentDeduction || !setting.showAdvance || !setting.showOtSalary || !setting.showNightBill
                     val hasOffDayDiff = validOffDay != Calendar.FRIDAY
@@ -449,16 +509,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val hasNastaDiff = setting.customizeNastaBill
                     val hasExplicitOtRate = setting.isOtRateExplicitlySet || (!setting.useAutomatedOtRate && setting.customOtRate > 0.0)
+                    val effectiveUseAutomatedOt = if (backup.version < 9) {
+                        !hasExplicitOtRate
+                    } else {
+                        setting.useAutomatedOtRate
+                    }
+                    val effectiveModeExplicit = if (backup.version < 9) {
+                        hasExplicitOtRate
+                    } else {
+                        setting.isOtRateModeExplicitlySet || hasExplicitOtRate
+                    }
+                    val hasExplicitBasic = setting.isBasicExplicitlySet || setting.basic > 0.0
+                    val hasExplicitFormula = setting.isFormulaExplicitlySet ||
+                        (formula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA &&
+                            formula != UserMonthSettings.LEGACY_DEFAULT_OT_RATE_FORMULA)
                     when {
                         backup.version < 2 -> setting.copy(
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
                             customizeNightBill = effectiveCustomNight,
-                            useAutomatedOtRate = false,
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
                             isSalaryExplicitlySet = setting.isSalaryExplicitlySet || setting.salary > 0.0,
                             isBonusExplicitlySet = setting.isBonusExplicitlySet || setting.bonus > 0.0,
-                            isFormulaExplicitlySet = setting.isFormulaExplicitlySet || formula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA,
+                            isFormulaExplicitlySet = hasExplicitFormula,
                             isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff,
                             isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
                             isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
@@ -467,8 +543,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
                             customizeNightBill = effectiveCustomNight,
-                            useAutomatedOtRate = false,
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
+                            isFormulaExplicitlySet = hasExplicitFormula,
                             isBonusExplicitlySet = setting.isBonusExplicitlySet || setting.bonus > 0.0,
                             isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff,
                             isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
@@ -478,8 +557,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
                             customizeNightBill = effectiveCustomNight,
-                            useAutomatedOtRate = false,
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
+                            isFormulaExplicitlySet = hasExplicitFormula,
                             isDisplaySettingsExplicitlySet = setting.isDisplaySettingsExplicitlySet || hasDisplayDiff,
                             isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
                             isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
@@ -488,8 +570,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
                             customizeNightBill = effectiveCustomNight,
-                            useAutomatedOtRate = false,
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
+                            isFormulaExplicitlySet = hasExplicitFormula,
                             isOffDayExplicitlySet = setting.isOffDayExplicitlySet || hasOffDayDiff,
                             isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
@@ -497,24 +582,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
                             customizeNightBill = effectiveCustomNight,
-                            useAutomatedOtRate = false,
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
+                            isFormulaExplicitlySet = hasExplicitFormula,
                             isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
                         backup.version < 7 -> setting.copy(
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
-                            useAutomatedOtRate = false,
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
+                            isFormulaExplicitlySet = hasExplicitFormula,
                             isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
-                        backup.version < 8 -> setting.copy(
+                        backup.version < 9 -> setting.copy(
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
-                            useAutomatedOtRate = false,
-                            isOtRateExplicitlySet = hasExplicitOtRate
+                            useAutomatedOtRate = effectiveUseAutomatedOt,
+                            isOtRateModeExplicitlySet = effectiveModeExplicit,
+                            isOtRateExplicitlySet = hasExplicitOtRate,
+                            isBasicExplicitlySet = hasExplicitBasic,
+                            isFormulaExplicitlySet = hasExplicitFormula
                         )
-                        else -> setting.copy(otRateFormula = formula, offDayOfWeek = validOffDay, useAutomatedOtRate = false)
+                        else -> setting.copy(otRateFormula = formula, offDayOfWeek = validOffDay)
                     }
                 }
                 db.userMonthSettingsDao().insertAllSettings(normalizedSettings)
@@ -572,6 +666,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 (inheritedSalary ?: (exact?.salary ?: 0.0)) to false
             }
 
+            val (resolvedBasic, basicExplicit) = if (exact != null && exact.isBasicExplicitlySet) {
+                exact.basic to true
+            } else {
+                val inheritedBasic = upToTarget.lastOrNull { it.isBasicExplicitlySet }?.basic
+                    ?: upToTarget.lastOrNull { it.basic > 0.0 }?.basic
+                (inheritedBasic ?: (exact?.basic ?: 0.0)) to false
+            }
+
             val (resolvedBonus, bonusExplicit) = if (exact != null && exact.isBonusExplicitlySet) {
                 exact.bonus to true
             } else {
@@ -585,11 +687,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 val inheritedFormula = upToTarget.lastOrNull { it.isFormulaExplicitlySet }?.otRateFormula
                     ?: upToTarget.lastOrNull {
-                        it.otRateFormula.isNotBlank() && it.otRateFormula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                        it.otRateFormula.isNotBlank() &&
+                            it.otRateFormula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA &&
+                            it.otRateFormula != UserMonthSettings.LEGACY_DEFAULT_OT_RATE_FORMULA
                     }?.otRateFormula
-                val finalFormula = (inheritedFormula ?: exact?.otRateFormula)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                val candidate = inheritedFormula ?: exact?.otRateFormula
+                val finalFormula = when {
+                    candidate.isNullOrBlank() -> UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                    candidate == UserMonthSettings.LEGACY_DEFAULT_OT_RATE_FORMULA -> UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                    else -> candidate
+                }
                 finalFormula to false
             }
 
@@ -662,15 +769,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 (inheritedOtRate ?: (exact?.customOtRate ?: 0.0)) to false
             }
 
+            val (resolvedUseAutomatedOt, otRateModeExplicit) = if (exact != null && exact.isOtRateModeExplicitlySet) {
+                exact.useAutomatedOtRate to true
+            } else {
+                val inheritedMode = upToTarget.lastOrNull { it.isOtRateModeExplicitlySet }?.useAutomatedOtRate
+                val fallbackMode = inheritedMode
+                    ?: if (upToTarget.any { it.isOtRateExplicitlySet || (!it.useAutomatedOtRate && it.customOtRate > 0.0) }) {
+                        false
+                    } else {
+                        true
+                    }
+                fallbackMode to false
+            }
+
+            val (resolvedAbsentAuto, resolvedCustomPerDay, absentDeductionExplicit) =
+                if (exact != null && exact.isAbsentDeductionExplicitlySet) {
+                    Triple(exact.useAutomatedAbsentDeduction, exact.customPerDayDeduction, true)
+                } else {
+                    val inherited = upToTarget.lastOrNull { it.isAbsentDeductionExplicitlySet }
+                    if (inherited != null) {
+                        Triple(inherited.useAutomatedAbsentDeduction, inherited.customPerDayDeduction, false)
+                    } else {
+                        Triple(true, exact?.customPerDayDeduction ?: 0.0, false)
+                    }
+                }
+
             return UserMonthSettings(
                 userId = userId,
                 monthKey = monthKey,
                 salary = resolvedSalary,
+                basic = resolvedBasic,
+                isBasicExplicitlySet = basicExplicit,
                 bonus = resolvedBonus,
                 advance = exact?.advance ?: 0.0,
-                useAutomatedOtRate = false,
+                useAutomatedOtRate = resolvedUseAutomatedOt,
                 customOtRate = resolvedOtRate,
                 isOtRateExplicitlySet = otRateExplicit,
+                isOtRateModeExplicitlySet = otRateModeExplicit,
                 otRateFormula = resolvedFormula,
                 isSalaryExplicitlySet = salaryExplicit,
                 isBonusExplicitlySet = bonusExplicit,
@@ -685,7 +820,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 customizeNightBill = resolvedCustomizeNightBill,
                 isCustomizeNightBillExplicitlySet = customizeNightBillExplicit,
                 customizeNastaBill = resolvedCustomizeNastaBill,
-                isCustomizeNastaBillExplicitlySet = customizeNastaBillExplicit
+                isCustomizeNastaBillExplicitlySet = customizeNastaBillExplicit,
+                useAutomatedAbsentDeduction = resolvedAbsentAuto,
+                customPerDayDeduction = resolvedCustomPerDay,
+                isAbsentDeductionExplicitlySet = absentDeductionExplicit
             )
         }
 
@@ -768,17 +906,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val salary = settings.salary
-            val rate = settings.customOtRate.coerceAtLeast(0.0)
+            val basic = settings.basic.coerceAtLeast(0.0)
+            val rate = if (settings.useAutomatedOtRate) {
+                FormulaEvaluator.evaluateOtRate(settings.otRateFormula, salary = salary, basic = basic)
+            } else {
+                settings.customOtRate.coerceAtLeast(0.0)
+            }
 
             val finalBonus = if (absentCount > 0) 0.0 else settings.bonus
 
-            val perDayDeductRaw = if (salary > 2450.0) {
-                ((salary - 2450.0) / 1.5) / 30.0
+            val perDayDeductRaw = if (settings.useAutomatedAbsentDeduction) {
+                if (basic > 0.0) basic / 30.0 else 0.0
             } else {
-                0.0
+                settings.customPerDayDeduction.coerceAtLeast(0.0)
             }
             val perDayDeductFormatted = try {
-                String.format(Locale.US, "%.1f", perDayDeductRaw).toDouble()
+                String.format(Locale.US, "%.2f", perDayDeductRaw).toDouble()
             } catch (e: Exception) {
                 perDayDeductRaw
             }

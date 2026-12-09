@@ -224,8 +224,8 @@ fun UserManualGuideScreen(
                             body = "যদি কোনো ছুটির দিনে সাধারণ কর্মদিবসের নিয়মে (প্রথম ২ ঘন্টা GOT + বাকিটা EOT) হিসাব করতে চান, তবে সংখ্যার আগে মাইনাস চিহ্ন দিন—যেমন -8 লিখলে GOT = 2 ও EOT = 6 হবে। আর ছুটির দিনে স্বাভাবিক ০ ঘন্টা ডিউটি বোঝাতে -0 ব্যবহার করতে পারেন।"
                         )
                         GuideBullet(
-                            title = "Night Bill ও Nasta Bill ইনপুট:",
-                            body = "সেটিংস থেকে Customize Night bill বা Nasta bill চালু থাকলে এডিট উইন্ডোতে Night Bill (৳) ও Nasta Bill (৳) লেখার ঘর আসবে। এখানে সরাসরি টাকার পরিমাণ (যেমন: 100, 200, 50) লিখুন। অনুপস্থিত (000) বা ছুটির দিন (0000) দিলে বিল ০ হয়ে যাবে।"
+                            title = "Night Bill ও Others Bill ইনপুট:",
+                            body = "সেটিংস থেকে Customize Night bill বা Others bill চালু থাকলে এডিট উইন্ডোতে Night Bill (৳) ও Others Bill (৳) লেখার ঘর আসবে। এখানে সরাসরি টাকার পরিমাণ (যেমন: 100, 200, 50) লিখুন। অনুপস্থিত (000) বা ছুটির দিন (0000) দিলে বিল ০ হয়ে যাবে।"
                         )
                         GuideTipBox(
                             title = "টেবিলের রঙের মানে",
@@ -242,30 +242,34 @@ fun UserManualGuideScreen(
                 if (selectedCategory == GuideCategory.ALL || selectedCategory == GuideCategory.SALARY) {
                     GuideSectionCard(
                         number = "৩",
-                        title = "Salary, OT Rate, Bonus ও Advance ব্যবহার",
+                        title = "Salary, Basic, OT Rate, Bonus ও Advance ব্যবহার",
                         icon = Icons.Default.Star,
                         accentColor = Color(0xFF27AE60),
                         accentBg = Color(0xFFE8F5E9)
                     ) {
                         GuideBullet(
-                            title = "ডাবল-ট্যাপ করে পরিবর্তন করুন:",
-                            body = "সেলারি বক্সের Salary, OT Rate, Attendance Bonus অথবা Advance সারির ওপর দ্রুত দুইবার ট্যাপ (Double Tap) করলে নতুন মান লেখার বক্স খুলবে।"
+                            title = "একবার ট্যাপ করে পরিবর্তন করুন:",
+                            body = "সেলারি বক্সের এডিট করা যায় এমন যেকোনো সারির (Salary, OT Rate, Attendance Bonus, Absent অথবা Advance) ওপর একবার ট্যাপ (Single Tap) করলেই নতুন মান লেখার উইন্ডো খুলবে।"
                         )
                         GuideBullet(
-                            title = "Salary, OT Rate ও Bonus-এর অটো-ফিল নিয়ম:",
-                            body = "যেকোনো মাসে Salary, OT Rate অথবা Attendance Bonus সেট করলে তা ঐ মাস থেকে পরবর্তী সব মাসে স্বয়ংক্রিয়ভাবে অটো-ফিল হয়ে যাবে, কিন্তু আগের মাসগুলোর হিসাব পরিবর্তন হবে না।"
+                            title = "Salary, Basic, OT Rate ও Bonus-এর অটো-ফিল নিয়ম:",
+                            body = "যেকোনো মাসে Salary, Basic, OT Rate (Auto সূত্র বা Custom মান), Absent মোড অথবা Attendance Bonus সেট করলে তা ঐ মাস থেকে পরবর্তী সব মাসে স্বয়ংক্রিয়ভাবে অটো-ফিল হয়ে যাবে, কিন্তু আগের মাসগুলোর হিসাব পরিবর্তন হবে না।"
                         )
                         GuideBullet(
-                            title = "OT Rate ইনপুট:",
-                            body = "OT Rate সরাসরি টাকায় (দশমিকসহ, যেমন 85.50 বা 100) ইনপুট করা যায়। প্রতি ঘন্টার ওটি টাকা এই রেট দিয়ে গুণ করে হিসাব হয়।"
+                            title = "Salary ও Basic ইনপুট:",
+                            body = "Salary সারিতে ট্যাপ করলে একই সাথে Salary এবং Basic ইনপুট করার বক্স খুলবে। নিচে আপনার দেওয়া Basic অনুযায়ী Basic / 104 ও Basic / 30-এর তাৎক্ষণিক হিসাব প্রিভিউ দেখাবে।"
                         )
                         GuideBullet(
-                            title = "Attendance Bonus ও Absent Deduction:",
-                            body = "মাসে ১ দিনও অনুপস্থিত (000) থাকলে ঐ মাসের Attendance Bonus স্বয়ংক্রিয়ভাবে ৳ 0 হয়ে যাবে। পাশাপাশি বেতন ৳ 2,450-এর বেশি হলে প্রতিটি অনুপস্থিতির জন্য ((Salary - 2450) ÷ 1.5) ÷ 30 হারে টাকা কাটা হবে এবং ব্র্যাকেটে মোট অনুপস্থিত দিন দেখাবে।"
+                            title = "OT Rate (Auto ও Custom সুইচ):",
+                            body = "OT Rate সারিতে ট্যাপ করে Auto এবং Custom মোডের মধ্যে সুইচ করতে পারবেন। Auto মোডে ডিফল্ট সূত্র হলো Basic / 104 এবং সূত্রটি এডিটযোগ্য (সূত্রে Basic ও Salary উভয়ই ব্যবহার করা যায়)। আর Custom মোডে সরাসরি প্রতি ঘন্টার ওটি টাকা (যেমন 85.50 বা 100) ইনপুট করা যাবে।"
                         )
                         GuideBullet(
-                            title = "Advance, OT Salary, Night ও Nasta Bill রো:",
-                            body = "Advance প্রতি মাসের জন্য আলাদাভাবে সেট হয়। OT Salary (GOT) ঘরে মোট OT ঘন্টার টাকা, Night Bill ঘরে মোট নাইট বিল এবং Nasta bill সেটিং চালু থাকলে Nasta Bill রো-তে মোট নাস্তা বিল দেখাবে।"
+                            title = "Attendance Bonus ও Absent (Auto / Custom):",
+                            body = "মাসে ১ দিনও অনুপস্থিত (000) থাকলে ঐ মাসের Attendance Bonus স্বয়ংক্রিয়ভাবে ৳ 0 হয়ে যাবে। অনুপস্থিত দিন প্রতি টাকা কাটার জন্য Absent সারিতে ট্যাপ করে Auto (সূত্র: Basic / 30) অথবা Custom (নিজস্ব প্রতিদিনের কাটার পরিমাণ) মোড বেছে নিতে পারেন; সারির পাশে ব্র্যাকেটে মোট অনুপস্থিত দিন দেখাবে।"
+                        )
+                        GuideBullet(
+                            title = "Advance, OT Salary, Night ও Others Bill রো:",
+                            body = "Advance প্রতি মাসের জন্য আলাদাভাবে সেট হয়। OT Salary (GOT) ঘরে মোট OT ঘন্টার টাকা, Night Bill চালু থাকলে Night Bill রো ও Others bill সেটিং চালু থাকলে Others Bill রো দেখাবে।"
                         )
                     }
 
@@ -278,26 +282,26 @@ fun UserManualGuideScreen(
                     ) {
                         GuideFormulaHighlight(
                             label = "Payslip",
-                            detail = "(Salary + Attendance Bonus + GOT × OT Rate) - Advance - Absent Deduction"
+                            detail = "(Salary + Attendance Bonus + GOT × OT Rate) - Advance - Absent"
                         )
                         GuideFormulaHighlight(
                             label = "Extra Salary",
-                            detail = "(EOT × OT Rate) + Night Bill + Nasta Bill"
+                            detail = "(EOT × OT Rate) + Night Bill + Others Bill"
                         )
                         GuideFormulaHighlight(
                             label = "Final Salary",
                             detail = "Payslip + Extra Salary (মাসের সর্বমোট প্রাপ্য টাকা)"
                         )
                         GuideBullet(
-                            title = "Final Salary-এর নিচের ছোট বাটন (✓ adv, ✓ night, ✓ nasta):",
-                            body = "কোনো মাসে Advance, Night Bill বা Nasta Bill থাকলে Final Salary কার্ডের বাম দিকে ছোট ছোট বাটন দেখাবে। যেগুলোতে টিক চিহ্ন (✓) ও উজ্জ্বল ব্যাকগ্রাউন্ড থাকবে, সেগুলো Final Salary হিসাবে যুক্ত আছে।"
+                            title = "Final Salary-এর নিচের ছোট বাটন (✓ adv, ✓ night, ✓ others):",
+                            body = "কোনো মাসে Advance, Night Bill বা Others Bill থাকলে Final Salary কার্ডের বাম দিকে ছোট ছোট বাটন দেখাবে। যেগুলোতে টিক চিহ্ন (✓) ও উজ্জ্বল ব্যাকগ্রাউন্ড থাকবে, সেগুলো Final Salary হিসাবে যুক্ত আছে।"
                         )
                         GuideTipBox(
                             title = "টগল বাটনের কাজ",
                             items = listOf(
                                 "adv ট্যাপ করে বন্ধ করলে: Advance কাটা ছাড়া Final Salary কত হবে তা দেখাবে।",
                                 "night ট্যাপ করে বন্ধ করলে: Night Bill ছাড়া Extra Salary ও Final Salary দেখাবে।",
-                                "nasta ট্যাপ করে বন্ধ করলে: Nasta Bill ছাড়া Extra Salary ও Final Salary দেখাবে।"
+                                "others ট্যাপ করে বন্ধ করলে: Others Bill ছাড়া Extra Salary ও Final Salary দেখাবে।"
                             )
                         )
                     }
@@ -321,15 +325,15 @@ fun UserManualGuideScreen(
                         )
                         GuideBullet(
                             title = "Customize Night bill (ডিফল্ট চালু):",
-                            body = "চালু থাকলে টেবিলে N/B কলাম ও এডিট উইন্ডোতে Night Bill (৳) ফিল্ড দেখাবে এবং আপনার দেওয়া ম্যানুয়াল নাইট বিল হিসাব হবে। বন্ধ করলে নাইট বিল শূন্য ধরা হবে।"
+                            body = "চালু থাকলে টেবিলে N/B কলাম, এডিট উইন্ডোতে Night Bill (৳) ফিল্ড ও সেলারি লিস্টে Night Bill রো দেখাবে। বন্ধ করলে টেবিল ও সেলারি লিস্ট থেকে নাইট বিল সরে যাবে এবং হিসাব শূন্য ধরা হবে।"
                         )
                         GuideBullet(
-                            title = "Nasta bill (ডিফল্ট বন্ধ):",
-                            body = "প্রয়োজন অনুযায়ী চালু করলে টেবিলে Nasta কলাম, এডিট উইন্ডোতে Nasta Bill (৳) ফিল্ড, সেলারি কার্ডে Nasta Bill রো এবং বিল থাকলে Final Salary কার্ডে nasta বাটন দেখাবে।"
+                            title = "Others bill (ডিফল্ট বন্ধ):",
+                            body = "প্রয়োজন অনুযায়ী চালু করলে টেবিলে Others কলাম, এডিট উইন্ডোতে Others Bill (৳) ফিল্ড, সেলারি কার্ডে Others Bill রো এবং বিল থাকলে Final Salary কার্ডে others বাটন দেখাবে।"
                         )
                         GuideBullet(
                             title = "Field Visibility ও মাসভিত্তিক নিয়ম:",
-                            body = "Field Visibility থেকে Absent Deduction, Advance, OT Salary (GOT) ও Night Bill রো চালু/বন্ধ রাখতে পারেন। Off Day, Night/Nasta Bill ও Field Visibility সবই যেই মাসে পরিবর্তন করবেন সেই মাস ও পরবর্তী মাসগুলোতে প্রযোজ্য হবে—আগের মাস আগের মতোই থাকবে।"
+                            body = "Field Visibility থেকে Absent, Advance ও OT Salary (GOT) রো চালু/বন্ধ রাখতে পারেন। Off Day, Night/Others Bill ও Field Visibility সবই যেই মাসে পরিবর্তন করবেন সেই মাস ও পরবর্তী মাসগুলোতে প্রযোজ্য হবে—আগের মাস আগের মতোই থাকবে।"
                         )
                     }
                 }

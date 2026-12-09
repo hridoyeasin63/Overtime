@@ -229,11 +229,118 @@ class UpdateCompatibilityAndMigrationTest {
 
             val settings = migratedDb.userMonthSettingsDao().getAllSettingsList().single()
             assertEquals(18000.0, settings.salary, 0.001)
+            assertEquals(0.0, settings.basic, 0.001)
             assertEquals(95.0, settings.customOtRate, 0.001)
             assertTrue(settings.isOtRateExplicitlySet)
+            assertFalse(settings.useAutomatedOtRate)
+            assertTrue(settings.isOtRateModeExplicitlySet)
+            assertTrue(settings.useAutomatedAbsentDeduction)
             assertEquals(Calendar.SATURDAY, settings.offDayOfWeek)
             assertTrue(settings.customizeNightBill)
             assertFalse(settings.customizeNastaBill)
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `room database migrates cleanly from version 8 to version 9 preserving custom rates and defaulting unset to Basic formulas`() = runBlocking {
+        val helper = object : SQLiteOpenHelper(context, testDbName, null, 8) {
+            override fun onCreate(db: SQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ot_entries` (
+                        `userId` TEXT NOT NULL,
+                        `dateString` TEXT NOT NULL,
+                        `otHour` REAL NOT NULL,
+                        `isHoliday` INTEGER NOT NULL,
+                        `isAbsent` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `nightBill` REAL NOT NULL DEFAULT 0.0,
+                        `nastaBill` REAL NOT NULL DEFAULT 0.0,
+                        PRIMARY KEY(`userId`, `dateString`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `user_month_settings` (
+                        `userId` TEXT NOT NULL,
+                        `monthKey` TEXT NOT NULL,
+                        `salary` REAL NOT NULL,
+                        `bonus` REAL NOT NULL,
+                        `advance` REAL NOT NULL,
+                        `useAutomatedOtRate` INTEGER NOT NULL,
+                        `customOtRate` REAL NOT NULL,
+                        `otRateFormula` TEXT NOT NULL DEFAULT '(Salary - 2450) / 156',
+                        `isSalaryExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `isBonusExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `isFormulaExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `isOtRateExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `showAbsentDeduction` INTEGER NOT NULL DEFAULT 1,
+                        `showAdvance` INTEGER NOT NULL DEFAULT 1,
+                        `showOtSalary` INTEGER NOT NULL DEFAULT 1,
+                        `showNightBill` INTEGER NOT NULL DEFAULT 1,
+                        `isDisplaySettingsExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `offDayOfWeek` INTEGER NOT NULL DEFAULT 6,
+                        `isOffDayExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `customizeNightBill` INTEGER NOT NULL DEFAULT 1,
+                        `isCustomizeNightBillExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        `customizeNastaBill` INTEGER NOT NULL DEFAULT 0,
+                        `isCustomizeNastaBillExplicitlySet` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`userId`, `monthKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        }
+
+        helper.writableDatabase.use { sqlite ->
+            // Explicit custom OT rate row
+            sqlite.execSQL(
+                """
+                INSERT INTO user_month_settings (
+                    userId, monthKey, salary, bonus, advance, useAutomatedOtRate, customOtRate,
+                    otRateFormula, isSalaryExplicitlySet, isFormulaExplicitlySet, isOtRateExplicitlySet
+                ) VALUES ('user1', '2026-10', 18000.0, 1000.0, 0.0, 0, 88.5, '(Salary - 2450) / 156', 1, 0, 1)
+                """.trimIndent()
+            )
+            // Unset OT rate row
+            sqlite.execSQL(
+                """
+                INSERT INTO user_month_settings (
+                    userId, monthKey, salary, bonus, advance, useAutomatedOtRate, customOtRate,
+                    otRateFormula, isSalaryExplicitlySet, isFormulaExplicitlySet, isOtRateExplicitlySet
+                ) VALUES ('user1', '2026-11', 18000.0, 1000.0, 500.0, 0, 0.0, '(Salary - 2450) / 156', 0, 0, 0)
+                """.trimIndent()
+            )
+        }
+        helper.close()
+
+        val migratedDb = Room.databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            testDbName
+        )
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val all = migratedDb.userMonthSettingsDao().getAllSettingsList().associateBy { it.monthKey }
+            val oct = all.getValue("2026-10")
+            assertFalse(oct.useAutomatedOtRate)
+            assertTrue(oct.isOtRateModeExplicitlySet)
+            assertEquals(88.5, oct.customOtRate, 0.001)
+            assertEquals("Basic / 104", oct.otRateFormula)
+            assertTrue(oct.useAutomatedAbsentDeduction)
+
+            val nov = all.getValue("2026-11")
+            assertTrue(nov.useAutomatedOtRate)
+            assertEquals("Basic / 104", nov.otRateFormula)
+            assertTrue(nov.useAutomatedAbsentDeduction)
         } finally {
             migratedDb.close()
         }
@@ -267,7 +374,7 @@ class UpdateCompatibilityAndMigrationTest {
     }
 
     @Test
-    fun `legacy json backup version 1 imports cleanly into version 8 schema`() = runBlocking {
+    fun `legacy json backup version 1 imports cleanly into version 9 schema`() = runBlocking {
         val legacyJson = """
             {
               "version": 1,
@@ -308,7 +415,9 @@ class UpdateCompatibilityAndMigrationTest {
         val settings = db.userMonthSettingsDao().getAllSettingsList().first { it.monthKey == "2026-5" }
         assertEquals(14000.0, settings.salary, 0.001)
         assertEquals(75.0, settings.customOtRate, 0.001)
+        assertFalse(settings.useAutomatedOtRate)
         assertTrue(settings.isOtRateExplicitlySet)
+        assertTrue(settings.useAutomatedAbsentDeduction)
         assertTrue(settings.customizeNightBill)
     }
 }

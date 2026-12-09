@@ -11,12 +11,12 @@ data class FormulaEvaluationResult(
 
 object FormulaEvaluator {
 
-    fun evaluateOtRate(formula: String, salary: Double): Double {
-        val result = evaluateWithStatus(formula, salary)
+    fun evaluateOtRate(formula: String, salary: Double, basic: Double = 0.0): Double {
+        val result = evaluateWithStatus(formula, salary, basic)
         return if (result.isValid) result.rate else 0.0
     }
 
-    fun evaluateWithStatus(formula: String, salary: Double): FormulaEvaluationResult {
+    fun evaluateWithStatus(formula: String, salary: Double, basic: Double = 0.0): FormulaEvaluationResult {
         val normalized = normalizeFormula(formula)
         if (normalized.isBlank()) {
             return FormulaEvaluationResult(
@@ -27,7 +27,7 @@ object FormulaEvaluator {
         }
 
         return try {
-            val tokens = tokenize(normalized, salary)
+            val tokens = tokenize(normalized, salary, basic)
             if (tokens.isEmpty()) {
                 return FormulaEvaluationResult(
                     isValid = false,
@@ -85,7 +85,7 @@ object FormulaEvaluator {
         data object RParen : Token
     }
 
-    private fun tokenize(expr: String, salary: Double): List<Token> {
+    private fun tokenize(expr: String, salary: Double, basic: Double): List<Token> {
         val tokens = mutableListOf<Token>()
         var i = 0
         while (i < expr.length) {
@@ -121,13 +121,20 @@ object FormulaEvaluator {
                 }
                 ch.isLetter() -> {
                     val start = i
-                    while (i < expr.length && (expr[i].isLetter() || expr[i] == '_')) {
+                    while (i < expr.length && (
+                            expr[i].isLetter() ||
+                                expr[i] == '_' ||
+                                expr[i].category == CharCategory.NON_SPACING_MARK ||
+                                expr[i].category == CharCategory.COMBINING_SPACING_MARK
+                            )
+                    ) {
                         i++
                     }
                     val word = expr.substring(start, i)
                     when (word.lowercase(Locale.US)) {
+                        "basic", "b", "বেসিক" -> tokens.add(Token.Number(basic))
                         "salary", "s", "সেলারি", "বেতন" -> tokens.add(Token.Number(salary))
-                        else -> throw IllegalArgumentException("অজানা শব্দ: $word (Salary ব্যবহার করুন)")
+                        else -> throw IllegalArgumentException("অজানা শব্দ: $word (Basic বা Salary ব্যবহার করুন)")
                     }
                 }
                 else -> throw IllegalArgumentException("ভুল চিহ্ন: $ch")

@@ -18,11 +18,14 @@ object FirebaseSyncHelper {
                 "userId" to userId,
                 "monthKey" to settings.monthKey,
                 "salary" to settings.salary,
+                "basic" to settings.basic,
+                "isBasicExplicitlySet" to settings.isBasicExplicitlySet,
                 "bonus" to settings.bonus,
                 "advance" to settings.advance,
                 "useAutomatedOtRate" to settings.useAutomatedOtRate,
                 "customOtRate" to settings.customOtRate,
                 "isOtRateExplicitlySet" to settings.isOtRateExplicitlySet,
+                "isOtRateModeExplicitlySet" to settings.isOtRateModeExplicitlySet,
                 "otRateFormula" to settings.otRateFormula,
                 "isSalaryExplicitlySet" to settings.isSalaryExplicitlySet,
                 "isBonusExplicitlySet" to settings.isBonusExplicitlySet,
@@ -37,7 +40,10 @@ object FirebaseSyncHelper {
                 "customizeNightBill" to settings.customizeNightBill,
                 "isCustomizeNightBillExplicitlySet" to settings.isCustomizeNightBillExplicitlySet,
                 "customizeNastaBill" to settings.customizeNastaBill,
-                "isCustomizeNastaBillExplicitlySet" to settings.isCustomizeNastaBillExplicitlySet
+                "isCustomizeNastaBillExplicitlySet" to settings.isCustomizeNastaBillExplicitlySet,
+                "useAutomatedAbsentDeduction" to settings.useAutomatedAbsentDeduction,
+                "customPerDayDeduction" to settings.customPerDayDeduction,
+                "isAbsentDeductionExplicitlySet" to settings.isAbsentDeductionExplicitlySet
             )
             db.collection("users")
                 .document(userId)
@@ -122,18 +128,33 @@ object FirebaseSyncHelper {
             for (doc in cloudSettingsSnapshot.documents) {
                 val monthKey = doc.getString("monthKey") ?: doc.id
                 val salary = doc.getDouble("salary") ?: 0.0
+                val basic = doc.getDouble("basic") ?: 0.0
+                val isBasicExplicitlySet = doc.getBoolean("isBasicExplicitlySet") ?: (basic > 0.0)
                 val bonus = doc.getDouble("bonus") ?: 0.0
                 val advance = doc.getDouble("advance") ?: 0.0
-                val cloudUseAutomated = doc.getBoolean("useAutomatedOtRate") ?: true
                 val customOtRate = doc.getDouble("customOtRate") ?: 0.0
+                val cloudUseAutomated = doc.getBoolean("useAutomatedOtRate") ?: true
                 val isOtRateExplicitlySet = doc.getBoolean("isOtRateExplicitlySet")
                     ?: (!cloudUseAutomated && customOtRate > 0.0)
-                val otRateFormula = doc.getString("otRateFormula")?.takeIf { it.isNotBlank() }
-                    ?: UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                val isOtRateModeExplicitlySet = doc.getBoolean("isOtRateModeExplicitlySet")
+                    ?: isOtRateExplicitlySet
+                val effectiveUseAutomatedOt = if (isOtRateModeExplicitlySet) {
+                    cloudUseAutomated
+                } else {
+                    !isOtRateExplicitlySet
+                }
+                val rawFormula = doc.getString("otRateFormula")?.trim()
+                val isFormulaExplicitlySet = doc.getBoolean("isFormulaExplicitlySet")
+                    ?: (!rawFormula.isNullOrBlank() &&
+                        rawFormula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA &&
+                        rawFormula != UserMonthSettings.LEGACY_DEFAULT_OT_RATE_FORMULA)
+                val otRateFormula = when {
+                    rawFormula.isNullOrBlank() -> UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                    !isFormulaExplicitlySet && rawFormula == UserMonthSettings.LEGACY_DEFAULT_OT_RATE_FORMULA -> UserMonthSettings.DEFAULT_OT_RATE_FORMULA
+                    else -> rawFormula
+                }
                 val isSalaryExplicitlySet = doc.getBoolean("isSalaryExplicitlySet") ?: (salary > 0.0)
                 val isBonusExplicitlySet = doc.getBoolean("isBonusExplicitlySet") ?: (bonus > 0.0)
-                val isFormulaExplicitlySet = doc.getBoolean("isFormulaExplicitlySet")
-                    ?: (otRateFormula != UserMonthSettings.DEFAULT_OT_RATE_FORMULA)
                 val showAbsentDeduction = doc.getBoolean("showAbsentDeduction") ?: true
                 val showAdvance = doc.getBoolean("showAdvance") ?: true
                 val showOtSalary = doc.getBoolean("showOtSalary") ?: true
@@ -154,16 +175,23 @@ object FirebaseSyncHelper {
                 val customizeNastaBill = doc.getBoolean("customizeNastaBill") ?: false
                 val isCustomizeNastaBillExplicitlySet = doc.getBoolean("isCustomizeNastaBillExplicitlySet")
                     ?: customizeNastaBill
+                val useAutomatedAbsentDeduction = doc.getBoolean("useAutomatedAbsentDeduction") ?: true
+                val customPerDayDeduction = doc.getDouble("customPerDayDeduction") ?: 0.0
+                val isAbsentDeductionExplicitlySet = doc.getBoolean("isAbsentDeductionExplicitlySet")
+                    ?: (!useAutomatedAbsentDeduction || customPerDayDeduction > 0.0)
 
                 val setting = UserMonthSettings(
                     userId = userId,
                     monthKey = monthKey,
                     salary = salary,
+                    basic = basic,
+                    isBasicExplicitlySet = isBasicExplicitlySet,
                     bonus = bonus,
                     advance = advance,
-                    useAutomatedOtRate = false,
+                    useAutomatedOtRate = effectiveUseAutomatedOt,
                     customOtRate = customOtRate,
                     isOtRateExplicitlySet = isOtRateExplicitlySet,
+                    isOtRateModeExplicitlySet = isOtRateModeExplicitlySet,
                     otRateFormula = otRateFormula,
                     isSalaryExplicitlySet = isSalaryExplicitlySet,
                     isBonusExplicitlySet = isBonusExplicitlySet,
@@ -178,7 +206,10 @@ object FirebaseSyncHelper {
                     customizeNightBill = customizeNightBill,
                     isCustomizeNightBillExplicitlySet = isCustomizeNightBillExplicitlySet,
                     customizeNastaBill = customizeNastaBill,
-                    isCustomizeNastaBillExplicitlySet = isCustomizeNastaBillExplicitlySet
+                    isCustomizeNastaBillExplicitlySet = isCustomizeNastaBillExplicitlySet,
+                    useAutomatedAbsentDeduction = useAutomatedAbsentDeduction,
+                    customPerDayDeduction = customPerDayDeduction,
+                    isAbsentDeductionExplicitlySet = isAbsentDeductionExplicitlySet
                 )
                 localDb.userMonthSettingsDao().insertSettings(setting)
             }

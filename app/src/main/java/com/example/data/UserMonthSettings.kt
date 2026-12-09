@@ -12,13 +12,18 @@ data class UserMonthSettings(
     val userId: String,
     val monthKey: String,
     val salary: Double = 0.0,
+    val basic: Double = 0.0,
+    @get:PropertyName("isBasicExplicitlySet")
+    val isBasicExplicitlySet: Boolean = false,
     val bonus: Double = 0.0,
     val advance: Double = 0.0,
     @get:PropertyName("useAutomatedOtRate")
-    val useAutomatedOtRate: Boolean = false,
+    val useAutomatedOtRate: Boolean = true,
     val customOtRate: Double = 0.0,
     @get:PropertyName("isOtRateExplicitlySet")
     val isOtRateExplicitlySet: Boolean = false,
+    @get:PropertyName("isOtRateModeExplicitlySet")
+    val isOtRateModeExplicitlySet: Boolean = false,
     val otRateFormula: String = DEFAULT_OT_RATE_FORMULA,
     @get:PropertyName("isSalaryExplicitlySet")
     val isSalaryExplicitlySet: Boolean = false,
@@ -40,9 +45,15 @@ data class UserMonthSettings(
     val isCustomizeNightBillExplicitlySet: Boolean = false,
     val customizeNastaBill: Boolean = false,
     @get:PropertyName("isCustomizeNastaBillExplicitlySet")
-    val isCustomizeNastaBillExplicitlySet: Boolean = false
+    val isCustomizeNastaBillExplicitlySet: Boolean = false,
+    @get:PropertyName("useAutomatedAbsentDeduction")
+    val useAutomatedAbsentDeduction: Boolean = true,
+    val customPerDayDeduction: Double = 0.0,
+    @get:PropertyName("isAbsentDeductionExplicitlySet")
+    val isAbsentDeductionExplicitlySet: Boolean = false
 ) {
     companion object {
-        const val DEFAULT_OT_RATE_FORMULA = "(Salary - 2450) / 156"
+        const val DEFAULT_OT_RATE_FORMULA = "Basic / 104"
+        const val LEGACY_DEFAULT_OT_RATE_FORMULA = "(Salary - 2450) / 156"
     }
 }
