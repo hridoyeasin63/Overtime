@@ -14,8 +14,9 @@ android {
     applicationId = "com.aistudio.overtime.hridoy"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2"
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+    versionCode = 4 + ciRunNumber
+    versionName = if (ciRunNumber > 0) "1.3.$ciRunNumber" else "1.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

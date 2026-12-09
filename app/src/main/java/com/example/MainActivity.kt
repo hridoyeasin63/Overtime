@@ -874,7 +874,16 @@ fun ControlsSection(
     var yearExpanded by remember { mutableStateOf(false) }
     var monthExpanded by remember { mutableStateOf(false) }
 
-    val years = remember(year) { (minOf(2026, year)..maxOf(2030, year)).toList() }
+    val years = remember(year) { (minOf(2026, year)..maxOf(2100, year)).toList() }
+    val yearMenuScrollState = rememberScrollState()
+    val yearItemHeight = 48.dp
+    val yearItemHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { yearItemHeight.roundToPx() }
+    LaunchedEffect(yearExpanded, year) {
+        if (yearExpanded) {
+            val idx = years.indexOf(year).coerceAtLeast(0)
+            yearMenuScrollState.scrollTo(idx * yearItemHeightPx)
+        }
+    }
     val monthsBengaliEnglish = listOf(
         "January" to "জানুয়ারি", "February" to "ফেব্রুয়ারি", "March" to "মার্চ",
         "April" to "এপ্রিল", "May" to "মে", "June" to "জুন",
@@ -1003,15 +1012,32 @@ fun ControlsSection(
                 }
                 DropdownMenu(
                     expanded = yearExpanded,
-                    onDismissRequest = { yearExpanded = false }
+                    onDismissRequest = { yearExpanded = false },
+                    scrollState = yearMenuScrollState,
+                    modifier = Modifier
+                        .width(88.dp)
+                        .heightIn(max = 256.dp)
+                        .background(Color.White)
                 ) {
                     years.forEach { y ->
+                        val isSelected = y == year
                         DropdownMenuItem(
-                            text = { Text("$y", textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                            text = {
+                                Text(
+                                    text = "$y",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) Color(0xFF16A085) else Color(0xFF2C3E50),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
                             onClick = {
                                 onYearChange(y)
                                 yearExpanded = false
-                            }
+                            },
+                            modifier = Modifier
+                                .height(yearItemHeight)
+                                .background(if (isSelected) Color(0xFFE0F2F1) else Color.Transparent)
                         )
                     }
                 }
