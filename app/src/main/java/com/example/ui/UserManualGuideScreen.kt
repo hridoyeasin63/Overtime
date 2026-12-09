@@ -225,7 +225,7 @@ fun UserManualGuideScreen(
                         )
                         GuideBullet(
                             title = "Night Bill ও Others Bill ইনপুট:",
-                            body = "সেটিংস থেকে Customize Night bill বা Others bill চালু থাকলে এডিট উইন্ডোতে Night Bill (৳) ও Others Bill (৳) লেখার ঘর আসবে। এখানে সরাসরি টাকার পরিমাণ (যেমন: 100, 200, 50) লিখুন। অনুপস্থিত (000) বা ছুটির দিন (0000) দিলে বিল ০ হয়ে যাবে।"
+                            body = "সেটিংস থেকে Night bill বা Others bill চালু থাকলে এডিট উইন্ডোতে Night Bill (৳) ও Others Bill (৳) লেখার ঘর আসবে। এখানে সরাসরি টাকার পরিমাণ (যেমন: 100, 200, 50) লিখুন। অনুপস্থিত (000) বা ছুটির দিন (0000) দিলে বিল ০ হয়ে যাবে।"
                         )
                         GuideTipBox(
                             title = "টেবিলের রঙের মানে",
@@ -324,8 +324,8 @@ fun UserManualGuideScreen(
                             body = "Friday থেকে Thursday-এর মধ্যে যেকোনো দিনকে সাপ্তাহিক ছুটি হিসেবে বেছে নিতে পারেন। নির্বাচিত দিনটি সব ছুটির দিনের নিয়মে সবুজ রঙে দেখাবে।"
                         )
                         GuideBullet(
-                            title = "Customize Night bill (ডিফল্ট চালু):",
-                            body = "চালু থাকলে টেবিলে N/B কলাম, এডিট উইন্ডোতে Night Bill (৳) ফিল্ড ও সেলারি লিস্টে Night Bill রো দেখাবে। বন্ধ করলে টেবিল ও সেলারি লিস্ট থেকে নাইট বিল সরে যাবে এবং হিসাব শূন্য ধরা হবে।"
+                            title = "Night bill (ডিফল্ট বন্ধ):",
+                            body = "প্রয়োজন অনুযায়ী চালু করলে টেবিলে Night কলাম, এডিট উইন্ডোতে Night Bill (৳) ফিল্ড, সেলারি লিস্টে Night Bill রো এবং বিল থাকলে Final Salary কার্ডে night বাটন দেখাবে। বন্ধ থাকলে নাইট বিল শূন্য ধরা হবে।"
                         )
                         GuideBullet(
                             title = "Others bill (ডিফল্ট বন্ধ):",

@@ -466,7 +466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val allEntries = db.otEntryDao().getAllEntriesList()
             val allSettings = db.userMonthSettingsDao().getAllSettingsList()
-            val backup = DatabaseBackup(version = 9, entries = allEntries, settings = allSettings)
+            val backup = DatabaseBackup(version = 10, entries = allEntries, settings = allSettings)
             val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
             val adapter = moshi.adapter(DatabaseBackup::class.java)
             adapter.toJson(backup)
@@ -502,8 +502,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val validOffDay = setting.offDayOfWeek.takeIf { it in Calendar.SUNDAY..Calendar.SATURDAY } ?: Calendar.FRIDAY
                     val hasDisplayDiff = !setting.showAbsentDeduction || !setting.showAdvance || !setting.showOtSalary || !setting.showNightBill
                     val hasOffDayDiff = validOffDay != Calendar.FRIDAY
+                    val hasNightDiff = setting.customizeNightBill
                     val effectiveCustomNight = if (backup.version < 6 && !setting.isCustomizeNightBillExplicitlySet) {
-                        true
+                        backup.entries.any { it.userId == setting.userId && it.nightBill > 0.0 }
                     } else {
                         setting.customizeNightBill
                     }
@@ -599,14 +600,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             isFormulaExplicitlySet = hasExplicitFormula,
                             isCustomizeNastaBillExplicitlySet = setting.isCustomizeNastaBillExplicitlySet || hasNastaDiff
                         )
-                        backup.version < 9 -> setting.copy(
+                        backup.version < 10 -> setting.copy(
                             otRateFormula = formula,
                             offDayOfWeek = validOffDay,
                             useAutomatedOtRate = effectiveUseAutomatedOt,
                             isOtRateModeExplicitlySet = effectiveModeExplicit,
                             isOtRateExplicitlySet = hasExplicitOtRate,
                             isBasicExplicitlySet = hasExplicitBasic,
-                            isFormulaExplicitlySet = hasExplicitFormula
+                            isFormulaExplicitlySet = hasExplicitFormula,
+                            isCustomizeNightBillExplicitlySet = setting.isCustomizeNightBillExplicitlySet || hasNightDiff
                         )
                         else -> setting.copy(otRateFormula = formula, offDayOfWeek = validOffDay)
                     }
@@ -749,7 +751,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 exact.customizeNightBill to true
             } else {
                 val inheritedCustomize = upToTarget.lastOrNull { it.isCustomizeNightBillExplicitlySet }?.customizeNightBill
-                (inheritedCustomize ?: true) to false
+                    ?: upToTarget.lastOrNull { it.customizeNightBill }?.customizeNightBill
+                (inheritedCustomize ?: (exact?.customizeNightBill ?: false)) to false
             }
 
             val (resolvedCustomizeNastaBill, customizeNastaBillExplicit) = if (exact != null && exact.isCustomizeNastaBillExplicitlySet) {

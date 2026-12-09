@@ -23,6 +23,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -872,7 +874,7 @@ fun ControlsSection(
     var yearExpanded by remember { mutableStateOf(false) }
     var monthExpanded by remember { mutableStateOf(false) }
 
-    val years = (2026..2030).toList()
+    val years = remember(year) { (minOf(2026, year)..maxOf(2030, year)).toList() }
     val monthsBengaliEnglish = listOf(
         "January" to "জানুয়ারি", "February" to "ফেব্রুয়ারি", "March" to "মার্চ",
         "April" to "এপ্রিল", "May" to "মে", "June" to "জুন",
@@ -889,7 +891,7 @@ fun ControlsSection(
         // Dropdown controls row aligning User, Year, and Month filters
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // User dropdown selection
@@ -914,7 +916,7 @@ fun ControlsSection(
                     listOf("user1", "user2", "user3")
                 }
             }
-            Box(modifier = Modifier.weight(1.7f)) {
+            Box(modifier = Modifier.weight(1f)) {
                 OutlinedButton(
                     onClick = { userExpanded = true },
                     shape = RoundedCornerShape(8.dp),
@@ -969,11 +971,11 @@ fun ControlsSection(
             }
 
             // Year Selector
-            Box(modifier = Modifier.weight(0.9f)) {
+            Box(modifier = Modifier.width(62.dp)) {
                 OutlinedButton(
                     onClick = { yearExpanded = true },
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp),
                     border = BorderStroke(1.dp, Color(0xFFCCCCCC)),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
                     modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -985,8 +987,9 @@ fun ControlsSection(
                     ) {
                         Text(
                             text = "$year",
-                            fontSize = 14.sp,
+                            fontSize = 12.sp,
                             color = Color.Black,
+                            maxLines = 1,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                         )
@@ -994,7 +997,7 @@ fun ControlsSection(
                             imageVector = Icons.Default.ArrowDropDown,
                             contentDescription = "Select Year",
                             tint = Color.Gray,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
@@ -1014,24 +1017,63 @@ fun ControlsSection(
                 }
             }
 
-            // Month Selector
-            Box(modifier = Modifier.weight(1.2f)) {
-                OutlinedButton(
-                    onClick = { monthExpanded = true },
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                    border = BorderStroke(1.dp, Color(0xFFCCCCCC)),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+            // Month Selector (compact width sized to fit up to "September") with narrow arrows
+            Box(modifier = Modifier.width(122.dp)) {
+                val barShape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(barShape)
+                        .background(Color.White)
+                        .border(1.dp, Color(0xFFCCCCCC), barShape),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Narrow Previous Month Arrow
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(18.dp)
+                            .fillMaxHeight()
+                            .clickable {
+                                if (month > 1) {
+                                    onMonthChange(month - 1)
+                                } else {
+                                    onYearChange(year - 1)
+                                    onMonthChange(12)
+                                }
+                            }
+                            .testTag("prev_month_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Previous month",
+                            tint = Color(0xFF3498DB),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(0.8.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFFE0E0E0))
+                    )
+
+                    // Month Dropdown Trigger
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { monthExpanded = true }
+                            .padding(horizontal = 2.dp)
+                            .testTag("month_selector_button")
                     ) {
                         Text(
                             text = monthsBengaliEnglish.getOrNull(month - 1)?.first ?: "Month",
-                            fontSize = 13.sp,
+                            fontSize = 11.5.sp,
                             color = Color.Black,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1042,10 +1084,42 @@ fun ControlsSection(
                             imageVector = Icons.Default.ArrowDropDown,
                             contentDescription = "Select Month",
                             tint = Color.Gray,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(0.8.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFFE0E0E0))
+                    )
+
+                    // Narrow Next Month Arrow
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(18.dp)
+                            .fillMaxHeight()
+                            .clickable {
+                                if (month < 12) {
+                                    onMonthChange(month + 1)
+                                } else {
+                                    onYearChange(year + 1)
+                                    onMonthChange(1)
+                                }
+                            }
+                            .testTag("next_month_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next month",
+                            tint = Color(0xFF3498DB),
                             modifier = Modifier.size(14.dp)
                         )
                     }
                 }
+
                 DropdownMenu(
                     expanded = monthExpanded,
                     onDismissRequest = { monthExpanded = false }
@@ -1073,7 +1147,7 @@ fun DataTableSubsection(
     entriesMap: Map<String, OTEntry>,
     calculations: SalaryCalculations,
     offDayOfWeek: Int = Calendar.FRIDAY,
-    customizeNightBill: Boolean = true,
+    customizeNightBill: Boolean = false,
     customizeNastaBill: Boolean = false,
     onRowDoubleClick: (MonthDay) -> Unit,
     onRowLongClick: (MonthDay) -> Unit
@@ -1139,10 +1213,10 @@ fun DataTableSubsection(
                 Text("GOT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(gotWeight))
                 Text("EOT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(eotWeight))
                 if (customizeNightBill) {
-                    Text("N/B", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nbWeight))
+                    Text("Night", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(nbWeight))
                 }
                 if (customizeNastaBill) {
-                    Text("Others", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, modifier = Modifier.weight(nastaWeight))
+                    Text("Others", color = Color.White, fontWeight = FontWeight.Bold, fontSize = headerFontSize, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(nastaWeight))
                 }
             }
 
@@ -2548,7 +2622,7 @@ fun EditOTEntryDialog(
     day: MonthDay,
     entry: OTEntry,
     hasExistingEntry: Boolean,
-    customizeNightBill: Boolean = true,
+    customizeNightBill: Boolean = false,
     customizeNastaBill: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (OTEntry, Boolean) -> Unit
@@ -2853,103 +2927,133 @@ fun EditOTEntryDialog(
                                         .testTag("ot_entry_note_input"),
                                     shape = RoundedCornerShape(8.dp)
                                 )
-                            } else {
-                                if (customizeNightBill) {
-                                    OutlinedTextField(
-                                        value = nightBillTfv,
-                                        onValueChange = { newTfv ->
-                                            val clean = newTfv.text.filter { it.isDigit() || it == '.' }
-                                            if (clean.count { it == '.' } <= 1 && clean.length <= 7) {
-                                                nightBillTfv = if (clean == newTfv.text) {
-                                                    newTfv
-                                                } else {
-                                                    newTfv.copy(text = clean, selection = TextRange(clean.length))
+                            } else if (customizeNightBill || customizeNastaBill) {
+                                val bothBillInputs = customizeNightBill && customizeNastaBill
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (customizeNightBill) {
+                                        OutlinedTextField(
+                                            value = nightBillTfv,
+                                            onValueChange = { newTfv ->
+                                                val clean = newTfv.text.filter { it.isDigit() || it == '.' }
+                                                if (clean.count { it == '.' } <= 1 && clean.length <= 7) {
+                                                    nightBillTfv = if (clean == newTfv.text) {
+                                                        newTfv
+                                                    } else {
+                                                        newTfv.copy(text = clean, selection = TextRange(clean.length))
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        label = { Text("Night Bill (৳)") },
-                                        placeholder = { Text("যেমন: 100, 200") },
-                                        trailingIcon = {
-                                            if (nightBillTfv.text.isNotEmpty()) {
-                                                IconButton(onClick = { nightBillTfv = TextFieldValue("") }) {
-                                                    Icon(
-                                                        Icons.Default.Clear,
-                                                        contentDescription = "Clear night bill",
-                                                        tint = Color.Gray,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
+                                            },
+                                            label = {
+                                                Text(
+                                                    "Night Bill (৳)",
+                                                    fontSize = if (bothBillInputs) 11.sp else 13.sp,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            placeholder = {
+                                                Text(
+                                                    if (bothBillInputs) "100, 200" else "যেমন: 100, 200",
+                                                    fontSize = if (bothBillInputs) 12.sp else 14.sp,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (nightBillTfv.text.isNotEmpty()) {
+                                                    IconButton(onClick = { nightBillTfv = TextFieldValue("") }) {
+                                                        Icon(
+                                                            Icons.Default.Clear,
+                                                            contentDescription = "Clear night bill",
+                                                            tint = Color.Gray,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color(0xFF1A1A1A),
-                                            unfocusedTextColor = Color(0xFF1A1A1A),
-                                            focusedContainerColor = Color.White,
-                                            unfocusedContainerColor = Color.White,
-                                            cursorColor = Color(0xFF16A085),
-                                            focusedLabelColor = Color(0xFF16A085),
-                                            unfocusedLabelColor = Color(0xFF555555),
-                                            focusedBorderColor = Color(0xFF16A085),
-                                            unfocusedBorderColor = Color(0xFFBDBDBD),
-                                            focusedPlaceholderColor = Color(0xFF757575),
-                                            unfocusedPlaceholderColor = Color(0xFF757575)
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("ot_night_bill_input"),
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                }
+                                            },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = Color(0xFF1A1A1A),
+                                                unfocusedTextColor = Color(0xFF1A1A1A),
+                                                focusedContainerColor = Color.White,
+                                                unfocusedContainerColor = Color.White,
+                                                cursorColor = Color(0xFF16A085),
+                                                focusedLabelColor = Color(0xFF16A085),
+                                                unfocusedLabelColor = Color(0xFF555555),
+                                                focusedBorderColor = Color(0xFF16A085),
+                                                unfocusedBorderColor = Color(0xFFBDBDBD),
+                                                focusedPlaceholderColor = Color(0xFF757575),
+                                                unfocusedPlaceholderColor = Color(0xFF757575)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("ot_night_bill_input"),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                    }
 
-                                if (customizeNastaBill) {
-                                    OutlinedTextField(
-                                        value = nastaBillTfv,
-                                        onValueChange = { newTfv ->
-                                            val clean = newTfv.text.filter { it.isDigit() || it == '.' }
-                                            if (clean.count { it == '.' } <= 1 && clean.length <= 7) {
-                                                nastaBillTfv = if (clean == newTfv.text) {
-                                                    newTfv
-                                                } else {
-                                                    newTfv.copy(text = clean, selection = TextRange(clean.length))
+                                    if (customizeNastaBill) {
+                                        OutlinedTextField(
+                                            value = nastaBillTfv,
+                                            onValueChange = { newTfv ->
+                                                val clean = newTfv.text.filter { it.isDigit() || it == '.' }
+                                                if (clean.count { it == '.' } <= 1 && clean.length <= 7) {
+                                                    nastaBillTfv = if (clean == newTfv.text) {
+                                                        newTfv
+                                                    } else {
+                                                        newTfv.copy(text = clean, selection = TextRange(clean.length))
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        label = { Text("Others Bill (৳)") },
-                                        placeholder = { Text("যেমন: 50, 100") },
-                                        trailingIcon = {
-                                            if (nastaBillTfv.text.isNotEmpty()) {
-                                                IconButton(onClick = { nastaBillTfv = TextFieldValue("") }) {
-                                                    Icon(
-                                                        Icons.Default.Clear,
-                                                        contentDescription = "Clear others bill",
-                                                        tint = Color.Gray,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
+                                            },
+                                            label = {
+                                                Text(
+                                                    "Others Bill (৳)",
+                                                    fontSize = if (bothBillInputs) 11.sp else 13.sp,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            placeholder = {
+                                                Text(
+                                                    if (bothBillInputs) "50, 100" else "যেমন: 50, 100",
+                                                    fontSize = if (bothBillInputs) 12.sp else 14.sp,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                if (nastaBillTfv.text.isNotEmpty()) {
+                                                    IconButton(onClick = { nastaBillTfv = TextFieldValue("") }) {
+                                                        Icon(
+                                                            Icons.Default.Clear,
+                                                            contentDescription = "Clear others bill",
+                                                            tint = Color.Gray,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color(0xFF1A1A1A),
-                                            unfocusedTextColor = Color(0xFF1A1A1A),
-                                            focusedContainerColor = Color.White,
-                                            unfocusedContainerColor = Color.White,
-                                            cursorColor = Color(0xFF16A085),
-                                            focusedLabelColor = Color(0xFF16A085),
-                                            unfocusedLabelColor = Color(0xFF555555),
-                                            focusedBorderColor = Color(0xFF16A085),
-                                            unfocusedBorderColor = Color(0xFFBDBDBD),
-                                            focusedPlaceholderColor = Color(0xFF757575),
-                                            unfocusedPlaceholderColor = Color(0xFF757575)
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("ot_nasta_bill_input"),
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
+                                            },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = Color(0xFF1A1A1A),
+                                                unfocusedTextColor = Color(0xFF1A1A1A),
+                                                focusedContainerColor = Color.White,
+                                                unfocusedContainerColor = Color.White,
+                                                cursorColor = Color(0xFF16A085),
+                                                focusedLabelColor = Color(0xFF16A085),
+                                                unfocusedLabelColor = Color(0xFF555555),
+                                                focusedBorderColor = Color(0xFF16A085),
+                                                unfocusedBorderColor = Color(0xFFBDBDBD),
+                                                focusedPlaceholderColor = Color(0xFF757575),
+                                                unfocusedPlaceholderColor = Color(0xFF757575)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("ot_nasta_bill_input"),
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4188,7 +4292,7 @@ fun formatHours(value: Double): String {
 fun AppSettingsDialog(
     currentDisplaySettings: DisplayFieldSettings,
     currentOffDayOfWeek: Int = Calendar.FRIDAY,
-    currentCustomizeNightBill: Boolean = true,
+    currentCustomizeNightBill: Boolean = false,
     currentCustomizeNastaBill: Boolean = false,
     onDismissRequest: () -> Unit,
     onSave: (DisplayFieldSettings, Int, Boolean, Boolean) -> Unit,
@@ -4293,10 +4397,10 @@ fun AppSettingsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Section 1: Daily OT Reminder
+                // Section 1: Daily Reminder
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
@@ -4305,7 +4409,7 @@ fun AppSettingsDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -4313,19 +4417,13 @@ fun AppSettingsDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "দৈনিক ওটি রিমাইন্ডার",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF2C3E50)
-                                )
-                                Text(
-                                    text = "আজকের ওটি খালি থাকলে নির্ধারিত সময়ে নোটিফিকেশন দিবে",
-                                    fontSize = 11.sp,
-                                    color = Color.Gray
-                                )
-                            }
+                            Text(
+                                text = "ওটি রিমাইন্ডার",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF2C3E50),
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(
                                 checked = reminderEnabled,
                                 onCheckedChange = { checked ->
@@ -4351,8 +4449,6 @@ fun AppSettingsDialog(
                         }
 
                         if (reminderEnabled) {
-                            HorizontalDivider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
-
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -4371,7 +4467,7 @@ fun AppSettingsDialog(
                                             false
                                         ).show()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                                     .testTag("reminder_time_picker_row"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -4384,10 +4480,10 @@ fun AppSettingsDialog(
                                         imageVector = Icons.Default.Notifications,
                                         contentDescription = "Reminder time",
                                         tint = Color(0xFF16A085),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "রিমাইন্ডার সময়",
+                                        text = "সময়",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = Color(0xFF2C3E50)
@@ -4411,7 +4507,7 @@ fun AppSettingsDialog(
                     }
                 }
 
-                // Section 2: Off Day & Customize Night Bill (Carry-forward per month)
+                // Section 2: Off Day & Bills
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
@@ -4420,46 +4516,36 @@ fun AppSettingsDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "সাপ্তাহিক ছুটি, নাইট ও নাস্তা বিল",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2C3E50)
-                        )
-                        Text(
-                            text = "এই মাসের সেটিংস বর্তমান ও পরবর্তী মাসগুলোতে প্রযোজ্য হবে (আগের মাস অপরিবর্তিত থাকবে):",
-                            fontSize = 11.sp,
-                            color = Color.Gray
-                        )
-
-                        HorizontalDivider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
-
                         // Off Day dropdown selector (Friday to Thursday)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
-                                text = "সাপ্তাহিক ছুটির দিন (Off Day)",
-                                fontSize = 12.sp,
+                                text = "ছুটির দিন",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF2C3E50)
+                                color = Color(0xFF2C3E50),
+                                modifier = Modifier.padding(end = 8.dp)
                             )
-                            Box(modifier = Modifier.fillMaxWidth()) {
+                            Box {
                                 val selectedLabel = weekDayOptions.firstOrNull { it.first == selectedOffDay }?.second
                                     ?: "শুক্রবার (Friday)"
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Color.White)
                                         .border(1.dp, Color(0xFFDDE3EA), RoundedCornerShape(8.dp))
                                         .clickable { offDayDropdownExpanded = true }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag("off_day_selector"),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
                                         text = selectedLabel,
@@ -4515,7 +4601,7 @@ fun AppSettingsDialog(
                             }
                         }
 
-                        // Customize Night Bill toggle
+                        // Night bill toggle (default OFF)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -4523,27 +4609,17 @@ fun AppSettingsDialog(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color.White)
                                 .clickable { customizeNightBill = !customizeNightBill }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Customize Night bill",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF2C3E50)
-                                )
-                                Text(
-                                    text = "চালু থাকলে লিস্টে N/B কলাম, ওটি ডায়ালগে নাইট বিল ফিল্ড ও সেলারি রো দেখাবে",
-                                    fontSize = 11.sp,
-                                    color = Color.Gray
-                                )
-                            }
+                            Text(
+                                text = "Night bill",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF2C3E50),
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(
                                 checked = customizeNightBill,
                                 onCheckedChange = { customizeNightBill = it },
@@ -4563,27 +4639,17 @@ fun AppSettingsDialog(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color.White)
                                 .clickable { customizeNastaBill = !customizeNastaBill }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
-                            ) {
-                                Text(
-                                    text = "Others bill",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF2C3E50)
-                                )
-                                Text(
-                                    text = "চালু থাকলে লিস্টে Others কলাম, ওটি ডায়ালগে আদার্স বিল ফিল্ড ও সেলারি রো দেখাবে",
-                                    fontSize = 11.sp,
-                                    color = Color.Gray
-                                )
-                            }
+                            Text(
+                                text = "Others bill",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF2C3E50),
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(
                                 checked = customizeNastaBill,
                                 onCheckedChange = { customizeNastaBill = it },
@@ -4597,7 +4663,7 @@ fun AppSettingsDialog(
                     }
                 }
 
-                // Section 3: Field Visibility (Carry-forward per month)
+                // Section 3: Field Visibility
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9FA)),
@@ -4606,24 +4672,17 @@ fun AppSettingsDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Field Visibility",
-                            fontSize = 14.sp,
+                            text = "সেলারি ফিল্ড",
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF2C3E50)
                         )
-                        Text(
-                            text = "এই মাসের সেটিংস বর্তমান ও পরবর্তী মাসগুলোতে প্রযোজ্য হবে (আগের মাস অপরিবর্তিত থাকবে):",
-                            fontSize = 11.sp,
-                            color = Color.Gray
-                        )
 
-                        HorizontalDivider(color = Color(0xFFE0E0E0), thickness = 0.8.dp)
-
-                        // 1. Absent Deduction
+                        // 1. Absent
                         FieldVisibilityToggleRow(
                             label = "Absent",
                             isChecked = showAbsentDeduction,

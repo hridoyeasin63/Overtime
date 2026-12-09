@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [OTEntry::class, UserMonthSettings::class], version = 9, exportSchema = false)
+@Database(entities = [OTEntry::class, UserMonthSettings::class], version = 10, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun otEntryDao(): OTEntryDao
     abstract fun userMonthSettingsDao(): UserMonthSettingsDao
@@ -88,6 +88,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    UPDATE user_month_settings
+                    SET customizeNightBill = 0
+                    WHERE isCustomizeNightBillExplicitlySet = 0
+                      AND NOT EXISTS (
+                          SELECT 1 FROM ot_entries
+                          WHERE ot_entries.userId = user_month_settings.userId
+                            AND ot_entries.nightBill > 0.0
+                      )
+                    """.trimIndent()
+                )
+            }
+        }
+
         internal val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -96,7 +113,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         fun getDatabase(context: Context): AppDatabase {

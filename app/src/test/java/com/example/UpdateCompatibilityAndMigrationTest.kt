@@ -138,7 +138,7 @@ class UpdateCompatibilityAndMigrationTest {
             assertTrue(s.isOtRateExplicitlySet)
             assertFalse(s.useAutomatedOtRate)
             assertEquals(Calendar.FRIDAY, s.offDayOfWeek)
-            assertTrue(s.customizeNightBill)
+            assertFalse(s.customizeNightBill)
             assertFalse(s.customizeNastaBill)
         } finally {
             migratedDb.close()
@@ -418,6 +418,6 @@ class UpdateCompatibilityAndMigrationTest {
         assertFalse(settings.useAutomatedOtRate)
         assertTrue(settings.isOtRateExplicitlySet)
         assertTrue(settings.useAutomatedAbsentDeduction)
-        assertTrue(settings.customizeNightBill)
+        assertFalse(settings.customizeNightBill)
     }
 }

@@ -192,14 +192,14 @@ class SalaryAndFormulaCarryForwardTest {
     }
 
     @Test
-    fun `off day and customize night bill carry forward without affecting past months`() {
+    fun `off day and night bill carry forward without affecting past months`() {
         val user = "user1"
         val nov = UserMonthSettings(
             userId = user,
             monthKey = "2026-11",
             offDayOfWeek = Calendar.SUNDAY,
             isOffDayExplicitlySet = true,
-            customizeNightBill = false,
+            customizeNightBill = true,
             isCustomizeNightBillExplicitlySet = true
         )
         val janNext = UserMonthSettings(
@@ -207,29 +207,29 @@ class SalaryAndFormulaCarryForwardTest {
             monthKey = "2027-1",
             offDayOfWeek = Calendar.SATURDAY,
             isOffDayExplicitlySet = true,
-            customizeNightBill = true,
+            customizeNightBill = false,
             isCustomizeNightBillExplicitlySet = true
         )
         val list = listOf(nov, janNext)
 
-        // Prior month Oct retains defaults (Friday, customizeNightBill = true)
+        // Prior month Oct retains defaults (Friday, customizeNightBill = false)
         val octResolved = MainViewModel.resolveSettingsForMonth(user, "2026-10", list)
         assertEquals(Calendar.FRIDAY, octResolved.offDayOfWeek)
-        assertTrue(octResolved.customizeNightBill)
+        assertFalse(octResolved.customizeNightBill)
 
-        // Nov and Dec inherit Sunday and customizeNightBill = false
+        // Nov and Dec inherit Sunday and customizeNightBill = true
         val novResolved = MainViewModel.resolveSettingsForMonth(user, "2026-11", list)
         assertEquals(Calendar.SUNDAY, novResolved.offDayOfWeek)
-        assertFalse(novResolved.customizeNightBill)
+        assertTrue(novResolved.customizeNightBill)
 
         val decResolved = MainViewModel.resolveSettingsForMonth(user, "2026-12", list)
         assertEquals(Calendar.SUNDAY, decResolved.offDayOfWeek)
-        assertFalse(decResolved.customizeNightBill)
+        assertTrue(decResolved.customizeNightBill)
 
-        // Feb 2027 inherits Jan 2027 overrides (Saturday, customizeNightBill = true)
+        // Feb 2027 inherits Jan 2027 overrides (Saturday, customizeNightBill = false)
         val febResolved = MainViewModel.resolveSettingsForMonth(user, "2027-2", list)
         assertEquals(Calendar.SATURDAY, febResolved.offDayOfWeek)
-        assertTrue(febResolved.customizeNightBill)
+        assertFalse(febResolved.customizeNightBill)
     }
 
     @Test
@@ -241,7 +241,9 @@ class SalaryAndFormulaCarryForwardTest {
             monthKey = "2026-10",
             salary = 15000.0,
             offDayOfWeek = Calendar.SATURDAY,
-            isOffDayExplicitlySet = true
+            isOffDayExplicitlySet = true,
+            customizeNightBill = true,
+            isCustomizeNightBillExplicitlySet = true
         )
         val entries = listOf(
             // Friday worked 8h -> regular day rules (2h GOT, 6h EOT), manual nightBill = 150
@@ -267,24 +269,36 @@ class SalaryAndFormulaCarryForwardTest {
     }
 
     @Test
-    fun `customize night bill calculates purely from manual amounts and disables night bill when turned off`() {
+    fun `night bill defaults off and calculates purely from manual amounts when enabled`() {
         val days = DateUtils.getDaysInMonth(2026, 10)
         val entries = listOf(
             OTEntry(userId = "user1", dateString = "2026-10-05", otHour = 8.0, nightBill = 100.0),
             OTEntry(userId = "user1", dateString = "2026-10-06", otHour = 3.0, nightBill = 250.0)
         )
 
-        val defaultEnabledSettings = UserMonthSettings(
+        val defaultSettings = UserMonthSettings(
             userId = "user1",
             monthKey = "2026-10",
             salary = 15000.0
         )
-        assertTrue(defaultEnabledSettings.customizeNightBill)
+        assertFalse(defaultSettings.customizeNightBill)
 
+        val defaultCalc = MainViewModel.calculateMonthMetrics(
+            daysInMonth = days,
+            entries = entries,
+            settings = defaultSettings,
+            includeNightBill = true,
+            excludeAdvance = false,
+            todayString = "2026-10-31"
+        )
+        assertEquals(0.0, defaultCalc.nightBill, 0.001)
+        assertEquals(defaultCalc.eotSalary, defaultCalc.extraSalary, 0.001)
+
+        val enabledSettings = defaultSettings.copy(customizeNightBill = true)
         val customCalc = MainViewModel.calculateMonthMetrics(
             daysInMonth = days,
             entries = entries,
-            settings = defaultEnabledSettings,
+            settings = enabledSettings,
             includeNightBill = true,
             excludeAdvance = false,
             todayString = "2026-10-31"
@@ -296,26 +310,13 @@ class SalaryAndFormulaCarryForwardTest {
         val excludedNightCalc = MainViewModel.calculateMonthMetrics(
             daysInMonth = days,
             entries = entries,
-            settings = defaultEnabledSettings,
+            settings = enabledSettings,
             includeNightBill = false,
             excludeAdvance = false,
             todayString = "2026-10-31"
         )
         assertEquals(350.0, excludedNightCalc.nightBill, 0.001)
         assertEquals(excludedNightCalc.eotSalary, excludedNightCalc.extraSalary, 0.001)
-
-        // Turning off customizeNightBill yields 0 night bill (legacy 7h/15h rules completely removed)
-        val disabledSettings = defaultEnabledSettings.copy(customizeNightBill = false)
-        val disabledCalc = MainViewModel.calculateMonthMetrics(
-            daysInMonth = days,
-            entries = entries,
-            settings = disabledSettings,
-            includeNightBill = true,
-            excludeAdvance = false,
-            todayString = "2026-10-31"
-        )
-        assertEquals(0.0, disabledCalc.nightBill, 0.001)
-        assertEquals(disabledCalc.eotSalary, disabledCalc.extraSalary, 0.001)
     }
 
     @Test
@@ -328,6 +329,8 @@ class SalaryAndFormulaCarryForwardTest {
             userId = user,
             monthKey = "2026-10",
             salary = 15000.0,
+            customizeNightBill = true,
+            isCustomizeNightBillExplicitlySet = true,
             customizeNastaBill = true,
             isCustomizeNastaBillExplicitlySet = true
         )

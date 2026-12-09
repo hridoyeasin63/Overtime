@@ -40,7 +40,7 @@ data class UserMonthSettings(
     val offDayOfWeek: Int = Calendar.FRIDAY,
     @get:PropertyName("isOffDayExplicitlySet")
     val isOffDayExplicitlySet: Boolean = false,
-    val customizeNightBill: Boolean = true,
+    val customizeNightBill: Boolean = false,
     @get:PropertyName("isCustomizeNightBillExplicitlySet")
     val isCustomizeNightBillExplicitlySet: Boolean = false,
     val customizeNastaBill: Boolean = false,

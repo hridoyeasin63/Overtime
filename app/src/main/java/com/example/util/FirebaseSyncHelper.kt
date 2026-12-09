@@ -166,12 +166,9 @@ object FirebaseSyncHelper {
                     ?: Calendar.FRIDAY
                 val isOffDayExplicitlySet = doc.getBoolean("isOffDayExplicitlySet")
                     ?: (offDayOfWeek != Calendar.FRIDAY)
-                val isCustomizeNightBillExplicitlySet = doc.getBoolean("isCustomizeNightBillExplicitlySet") ?: false
-                val customizeNightBill = if (isCustomizeNightBillExplicitlySet) {
-                    doc.getBoolean("customizeNightBill") ?: true
-                } else {
-                    true
-                }
+                val customizeNightBill = doc.getBoolean("customizeNightBill") ?: false
+                val isCustomizeNightBillExplicitlySet = doc.getBoolean("isCustomizeNightBillExplicitlySet")
+                    ?: customizeNightBill
                 val customizeNastaBill = doc.getBoolean("customizeNastaBill") ?: false
                 val isCustomizeNastaBillExplicitlySet = doc.getBoolean("isCustomizeNastaBillExplicitlySet")
                     ?: customizeNastaBill
