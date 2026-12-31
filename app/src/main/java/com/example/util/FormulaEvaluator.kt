@@ -11,6 +11,16 @@ data class FormulaEvaluationResult(
 
 object FormulaEvaluator {
 
+    const val BASIC_SALARY_OFFSET = 3230.0
+    const val BASIC_SALARY_DIVISOR = 1.5
+
+    fun calculateBasicFromSalary(salary: Double): Double {
+        if (salary.isNaN() || salary.isInfinite()) return 0.0
+        val raw = (salary - BASIC_SALARY_OFFSET) / BASIC_SALARY_DIVISOR
+        if (raw <= 0.0 || raw.isNaN() || raw.isInfinite()) return 0.0
+        return kotlin.math.round(raw * 100.0) / 100.0
+    }
+
     fun evaluateOtRate(formula: String, salary: Double, basic: Double = 0.0): Double {
         val result = evaluateWithStatus(formula, salary, basic)
         return if (result.isValid) result.rate else 0.0

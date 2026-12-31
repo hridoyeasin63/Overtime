@@ -2181,7 +2181,7 @@ fun EditSalaryAndBasicDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "মূল বেতন (Salary) এবং Basic আলাদাভাবে লিখুন। পরবর্তী মাসগুলোতে স্বয়ংক্রিয়ভাবে অটো-ফিল হবে।",
+                    text = "Salary লিখলে Basic স্বয়ংক্রিয়ভাবে পূরণ হবে: (Salary - 3230) / 1.5। প্রয়োজনে Basic আলাদাভাবে এডিট করতে পারবেন।",
                     fontSize = 12.sp,
                     color = Color.Gray
                 )
@@ -2190,13 +2190,31 @@ fun EditSalaryAndBasicDialog(
                     onValueChange = { newTfv ->
                         val cleanText = newTfv.text.filter { it.isDigit() || it == '.' }
                         if (cleanText.count { it == '.' } <= 1 && cleanText.length <= 9) {
-                            salaryTfv = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
+                            val updatedSalary = if (cleanText == newTfv.text) newTfv else newTfv.copy(text = cleanText, selection = TextRange(cleanText.length))
+                            if (cleanText != salaryTfv.text) {
+                                val autoBasicText = if (cleanText.isEmpty()) {
+                                    ""
+                                } else {
+                                    val sal = cleanText.toDoubleOrNull() ?: 0.0
+                                    formatCompactAmount(com.example.util.FormulaEvaluator.calculateBasicFromSalary(sal))
+                                }
+                                basicTfv = TextFieldValue(
+                                    text = autoBasicText,
+                                    selection = TextRange(autoBasicText.length)
+                                )
+                            }
+                            salaryTfv = updatedSalary
                         }
                     },
                     label = { Text("Salary (৳)") },
                     trailingIcon = {
                         if (salaryTfv.text.isNotEmpty()) {
-                            IconButton(onClick = { salaryTfv = TextFieldValue("") }) {
+                            IconButton(
+                                onClick = {
+                                    salaryTfv = TextFieldValue("")
+                                    basicTfv = TextFieldValue("")
+                                }
+                            ) {
                                 Icon(Icons.Default.Clear, contentDescription = "Clear Salary", tint = Color.Gray, modifier = Modifier.size(18.dp))
                             }
                         }

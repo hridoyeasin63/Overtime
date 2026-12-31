@@ -535,4 +535,14 @@ class SalaryAndFormulaCarryForwardTest {
         assertEquals(450.0, customAbsentCalc.perDayDeduction, 0.001)
         assertEquals(900.0, customAbsentCalc.absentDeduction, 0.001)
     }
+
+    @Test
+    fun `calculateBasicFromSalary computes (salary - 3230) divided by 1_5 and clamps to zero`() {
+        assertEquals(8000.0, FormulaEvaluator.calculateBasicFromSalary(15230.0), 0.001)
+        assertEquals(7846.67, FormulaEvaluator.calculateBasicFromSalary(15000.0), 0.001)
+        assertEquals(0.0, FormulaEvaluator.calculateBasicFromSalary(3230.0), 0.001)
+        assertEquals(0.0, FormulaEvaluator.calculateBasicFromSalary(2000.0), 0.001)
+        assertEquals(0.0, FormulaEvaluator.calculateBasicFromSalary(0.0), 0.001)
+        assertEquals(0.0, FormulaEvaluator.calculateBasicFromSalary(Double.NaN), 0.001)
+    }
 }
